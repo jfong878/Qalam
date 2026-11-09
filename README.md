@@ -17,8 +17,10 @@ see [ANALYSIS.md](ANALYSIS.md).
 
 1. Highlight text in any application.
 2. Press **Ctrl + C + C** anywhere (within 600 ms by default).
-3. Qalam asks Windows UI Automation for the focused control's selected text and falls
-   back to the clipboard when the app does not expose a text selection.
+3. Qalam asks Windows UI Automation for the focused control's selected text and its
+   enclosing paragraph, then falls back to the clipboard when the app does not expose
+   a text selection. The paragraph is sent as context so the translation resolves
+   references around the selection; a clipboard-only fallback has no paragraph to read.
 4. A popup appears next to the cursor with:
    - the detected → target language and the translation,
    - **Tashkeel** for the Arabic side or **Pinyin** for Chinese text, generated
@@ -36,8 +38,8 @@ see [ANALYSIS.md](ANALYSIS.md).
      era and source,
    - a **target-language selector** in the popup itself,
    - **Listen** buttons for pronunciation and copy buttons for the text,
-   - a **View in App** action that opens the full window with the current source
-     and translation.
+   - a **View in App** action that opens the full window with the current source,
+     translation, and paragraph context for a re-translation.
 
 Arabic source text is vocalized directly. English (or other) source translated to Arabic
 gets tashkeel on the Arabic translation. If you force **Arabic → Arabic**, Qalam skips

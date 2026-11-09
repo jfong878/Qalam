@@ -191,6 +191,12 @@ with and without their surrounding passage, and writes `context-compare.md`,
 rows and a running Ollama model for the offline rows; failures are recorded in the
 error column rather than aborting the run.
 
+`selftest/uia-context-test.ps1` loads `dist\Qalam.exe`, selects a word in a temporary WPF
+text box, and calls the selection reader directly. It checks that the text on either side
+of the selection comes back as context with the selection removed, and that the paragraph
+before the selection is not included. It does not touch another application or a running
+Qalam instance.
+
 ## Reproduce
 
 ```powershell

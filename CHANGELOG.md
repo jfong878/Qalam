@@ -23,7 +23,11 @@ their open licenses. The translation path is unchanged; Hans Wehr is not bundled
 
 Translation now carries an optional surrounding passage. Document translation feeds
 the preceding paragraph, and the mobile `/api/translate` endpoint accepts a `context`
-field. The local model resolves pronouns and keeps terminology consistent with that
+field. The desktop popup reads the enclosing paragraph through UI Automation, so a word
+or sentence selected in another application arrives with the text on either side of
+it; the clipboard fallback has no paragraph to read. View in App keeps that passage
+with the result, so re-running the translation in the full window resolves the same
+references. The local model resolves pronouns and keeps terminology consistent with that
 passage, and a fragment too short to identify borrows its source language from it: a
 bare kanji inside a Japanese passage is no longer sent as Chinese. Google and MyMemory
 still translate the fragment itself, so the passage guides language choice rather than

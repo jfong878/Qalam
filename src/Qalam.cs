@@ -597,15 +597,26 @@ namespace Qalam
         }
     }
 
+    // UIA gives the selected text, but a sentence on its own still lacks the
+    // references around it. Read the enclosing paragraph as well and pass the
+    // text on either side of the selection as translation context.
+    internal sealed class SelectedText
+    {
+        public string Text;
+        public string Context;
+    }
+
     internal static class SelectionReader
     {
+        private const int MaxBefore = 900;
+        private const int MaxAfter = 300;
         private static int _busy;
 
-        public static async Task<string> TryReadAsync(int timeoutMs)
+        public static async Task<SelectedText> TryReadAsync(int timeoutMs)
         {
             if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0) return null;
 
-            Task<string> read = Task.Run(new Func<string>(Read));
+            Task<SelectedText> read = Task.Run(new Func<SelectedText>(Read));
 #pragma warning disable 4014
             read.ContinueWith(t =>
             {
@@ -632,7 +643,7 @@ namespace Qalam
             }
         }
 
-        private static string Read()
+        private static SelectedText Read()
         {
             AutomationElement focused = AutomationElement.FocusedElement;
             if (focused == null) return null;
@@ -649,6 +660,7 @@ namespace Qalam
             if (ranges == null || ranges.Length == 0) return null;
 
             StringBuilder builder = new StringBuilder();
+            StringBuilder passage = new StringBuilder();
             foreach (TextPatternRange range in ranges)
             {
                 if (range == null) continue;
@@ -658,6 +670,13 @@ namespace Qalam
                         continue;
                     string part = range.GetText(-1);
                     if (!string.IsNullOrEmpty(part)) builder.Append(part);
+
+                    string around = Around(range);
+                    if (!string.IsNullOrEmpty(around))
+                    {
+                        if (passage.Length > 0) passage.Append(' ');
+                        passage.Append(around);
+                    }
                 }
                 catch (Exception)
                 {
@@ -666,7 +685,62 @@ namespace Qalam
             }
 
             string text = builder.ToString().Trim();
-            return text.Length == 0 ? null : text;
+            if (text.Length == 0) return null;
+
+            SelectedText selected = new SelectedText();
+            selected.Text = text;
+            selected.Context = passage.ToString().Trim();
+            return selected;
+        }
+
+        private static string Around(TextPatternRange range)
+        {
+            try
+            {
+                TextPatternRange before = range.Clone();
+                before.ExpandToEnclosingUnit(TextUnit.Paragraph);
+                before.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
+                string prefix = before.GetText(-1);
+                if (prefix == null) prefix = "";
+
+                TextPatternRange after = range.Clone();
+                after.ExpandToEnclosingUnit(TextUnit.Paragraph);
+                after.MoveEndpointByRange(TextPatternRangeEndpoint.Start, range, TextPatternRangeEndpoint.End);
+                string suffix = after.GetText(-1);
+                if (suffix == null) suffix = "";
+
+                // Some providers report the whole control as one paragraph. Cut
+                // at the nearest line break so the context stays on the paragraph
+                // the user selected; the paragraph range already excludes these
+                // breaks where the provider supports a finer unit.
+                int lineBreak = prefix.LastIndexOfAny(new char[] { '\r', '\n' });
+                if (lineBreak >= 0) prefix = prefix.Substring(lineBreak + 1);
+                lineBreak = suffix.IndexOfAny(new char[] { '\r', '\n' });
+                if (lineBreak >= 0) suffix = suffix.Substring(0, lineBreak);
+
+                // Keep the text nearest the selection; an editor that only breaks
+                // on explicit newlines can treat a whole document as one paragraph.
+                if (prefix.Length > MaxBefore)
+                {
+                    prefix = prefix.Substring(prefix.Length - MaxBefore);
+                    int space = prefix.IndexOf(' ');
+                    if (space > 0) prefix = prefix.Substring(space + 1);
+                }
+                if (suffix.Length > MaxAfter)
+                {
+                    suffix = suffix.Substring(0, MaxAfter);
+                    int space = suffix.LastIndexOf(' ');
+                    if (space > 0) suffix = suffix.Substring(0, space);
+                }
+
+                string passage = (prefix.Trim() + " " + suffix.Trim()).Trim();
+                return passage.Length == 0 ? null : passage;
+            }
+            catch (Exception)
+            {
+                // Not every TextPattern provider supports paragraph ranges.
+                return null;
+            }
         }
     }
 
@@ -2859,6 +2933,7 @@ namespace Qalam
     public sealed class TranslationResult
     {
         public string SourceText;
+        public string Context;
         public string Translation;
         public string Detected;
         public string Target;
@@ -3969,7 +4044,7 @@ namespace Qalam
                 _config.Save();
                 if (_main != null) _main.RefreshTarget();
                 Logger.Write("popup target=" + (string.IsNullOrEmpty(code) ? "auto" : code));
-                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true);
+                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true, _last.Context);
             }
             catch (Exception ex)
             {
@@ -3992,10 +4067,12 @@ namespace Qalam
                     return;
                 }
 
-                string selected = await SelectionReader.TryReadAsync(400).ConfigureAwait(true);
-                if (!string.IsNullOrWhiteSpace(selected))
+                SelectedText selection = await SelectionReader.TryReadAsync(400).ConfigureAwait(true);
+                if (selection != null && !string.IsNullOrWhiteSpace(selection.Text))
                 {
-                    Logger.Write("uia selection chars=" + selected.Length);
+                    string selected = selection.Text;
+                    Logger.Write("uia selection chars=" + selected.Length +
+                        "; context=" + (selection.Context == null ? 0 : selection.Context.Length));
                     Logger.Write("trigger accepted: " + processName + " (uia)");
                     if (selected.Length > 600)
                     {
@@ -4003,7 +4080,7 @@ namespace Qalam
                         if (_main != null) _main.TranslateText(selected);
                         return;
                     }
-                    await AnalyzeAndShowAsync(selected, true);
+                    await AnalyzeAndShowAsync(selected, true, selection.Context);
                     return;
                 }
 
@@ -4080,9 +4157,10 @@ namespace Qalam
             _popup.ShowGrammar(grammar);
         }
 
-        private async Task AnalyzeAndShowAsync(string text, bool showLoading)
+        private async Task AnalyzeAndShowAsync(string text, bool showLoading, string context = null)
         {
             int generation = ++_analysisGeneration;
+            string passage = TranslationContext.Clean(context);
             if (showLoading) _popup.ShowLoading(text);
 
             TranslationResult result = new TranslationResult();
@@ -4097,6 +4175,7 @@ namespace Qalam
                 result.Truncated = true;
             }
             result.SourceText = text;
+            result.Context = passage;
             result.Target = target;
             result.AutoTarget = _config.AutoTarget;
             result.Detected = sourceArabic ? "ar" : null;
@@ -4111,7 +4190,7 @@ namespace Qalam
             {
                 try
                 {
-                    outcome = await _translator.TranslateAsync(text, target);
+                    outcome = await _translator.TranslateAsync(text, target, passage);
                     if (generation != _analysisGeneration) return;
                     result.Translation = outcome.Text;
                     result.Detected = outcome.Detected;
@@ -4909,7 +4988,7 @@ namespace Qalam
                     _config.LocalModelName, _config.TranslationMode);
                 if (_main != null) _main.RefreshTarget();
                 Logger.Write("translation mode=" + _config.TranslationMode);
-                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true);
+                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true, _last.Context);
             }
             catch (Exception ex) { Logger.Write("set translation mode: " + ex.Message); }
         }
@@ -4955,7 +5034,7 @@ namespace Qalam
             {
                 _config.AutoTarget = true;
                 _config.Save();
-                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true);
+                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true, _last.Context);
             }
             catch (Exception ex) { Logger.Write("set auto target: " + ex.Message); }
         }
@@ -4967,7 +5046,7 @@ namespace Qalam
                 _config.AutoTarget = false;
                 _config.Target = code;
                 _config.Save();
-                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true);
+                if (_last != null) await AnalyzeAndShowAsync(_last.SourceText, true, _last.Context);
             }
             catch (Exception ex) { Logger.Write("set target: " + ex.Message); }
         }

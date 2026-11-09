@@ -552,6 +552,9 @@ namespace Qalam
             if (string.IsNullOrWhiteSpace(text)) return;
             try
             {
+                // A new selection has no paragraph to carry; do not reuse the
+                // context from whatever the window showed before.
+                _currentResult = null;
                 _input.Text = text;
                 UpdatePlaceholder();
                 FocusInput();
@@ -962,9 +965,15 @@ namespace Qalam
             _langPair.Text = (ArabicText.ContainsArabic(text) ? "AR" : "\u2026") + "  \u2192  " + target.ToUpperInvariant();
             bool offlineMode = string.Equals(_config.TranslationMode, "offline", StringComparison.OrdinalIgnoreCase);
 
+            // View in App opens with the popup's paragraph in the result. Keep
+            // using it while the input still matches the text it came from.
+            string context = _currentResult != null &&
+                string.Equals(_currentResult.SourceText, text, StringComparison.Ordinal)
+                ? (_currentResult.Context ?? "") : "";
+
             try
             {
-                TranslationOutcome outcome = await _translator.TranslateAsync(text, target);
+                TranslationOutcome outcome = await _translator.TranslateAsync(text, target, context);
                 if (request != _requestId) return;
 
                 TranslationResult result = new TranslationResult();
@@ -976,6 +985,7 @@ namespace Qalam
                 result.AutoTarget = _config.AutoTarget;
                 result.MaxChars = _config.MaxChars;
                 result.Truncated = truncated;
+                result.Context = context;
                 _currentResult = result;
                 _lastTranslation = result.Translation ?? "";
                 if (_onResult != null) _onResult(result);
