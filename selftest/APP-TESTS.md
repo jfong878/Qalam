@@ -170,6 +170,27 @@ harness does not contact a translation provider or change translation history.
 & .\dist\Qalam.exe --lexiconuitest --out .\selftest\lexicon
 ```
 
+## Translation context
+
+`Qalam.exe --contexttest --out .\selftest\context\contexttest.txt` checks the surrounding-passage
+plumbing without a network call or a model. It verifies whitespace cleanup and the
+1,200-character budget, language recovery for fragments too short to identify (a bare
+kanji inside a Japanese passage, punctuation with no script signal, a Latin word), and
+that the local-model prompts include the passage and the pronoun/terminology rule only
+when context is supplied. It writes each check plus the composed prompts and exits
+nonzero if any check fails.
+
+```powershell
+& .\dist\Qalam.exe --contexttest --out .\selftest\context\contexttest.txt
+```
+
+`Qalam.exe --contextcompare --model qwen2.5:1.5b --out .\selftest\context` sends the
+Arabic prayer and the Shuo Yuan lines through the online provider and the local model,
+with and without their surrounding passage, and writes `context-compare.md`,
+`context-compare.json`, and the console log. It needs network access for the online
+rows and a running Ollama model for the offline rows; failures are recorded in the
+error column rather than aborting the run.
+
 ## Reproduce
 
 ```powershell

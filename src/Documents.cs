@@ -92,12 +92,15 @@ namespace Qalam
             _translator = translator;
         }
 
-        public async Task<string> TranslateAsync(string text, string target, CancellationToken token)
+        public async Task<string> TranslateAsync(string text, string target, CancellationToken token,
+            string context = null)
         {
             string clean = Normalize(text);
             if (string.IsNullOrWhiteSpace(clean) || !HasLetters(clean)) return text;
 
-            string key = target + "\u0001" + clean;
+            // Context changes the translation, so it belongs in the cache key.
+            string carry = TranslationContext.Clean(context);
+            string key = target + "\u0001" + carry + "\u0001" + clean;
             if (_cache.ContainsKey(key)) return _cache[key];
 
             List<string> chunks = Split(clean, ChunkChars);
@@ -105,9 +108,11 @@ namespace Qalam
             foreach (string chunk in chunks)
             {
                 token.ThrowIfCancellationRequested();
-                string translated = await TranslateChunkAsync(chunk, target, token).ConfigureAwait(false);
+                string translated = await TranslateChunkAsync(chunk, target, carry, token).ConfigureAwait(false);
                 if (builder.Length > 0) builder.Append(' ');
                 builder.Append(translated.Trim());
+                // Each chunk becomes the passage for the next one.
+                carry = TranslationContext.Clean(chunk);
                 await Task.Delay(90, token).ConfigureAwait(false);
             }
 
@@ -116,7 +121,8 @@ namespace Qalam
             return result;
         }
 
-        private async Task<string> TranslateChunkAsync(string text, string target, CancellationToken token)
+        private async Task<string> TranslateChunkAsync(string text, string target, string context,
+            CancellationToken token)
         {
             Exception last = null;
             for (int attempt = 0; attempt < 4; attempt++)
@@ -124,7 +130,8 @@ namespace Qalam
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    TranslationOutcome outcome = await _translator.TranslateAsync(text, target).ConfigureAwait(false);
+                    TranslationOutcome outcome = await _translator
+                        .TranslateAsync(text, target, context).ConfigureAwait(false);
                     if (outcome != null && !string.IsNullOrWhiteSpace(outcome.Text)) return outcome.Text;
                     last = new InvalidOperationException("The translation service returned no text.");
                 }
@@ -347,12 +354,16 @@ namespace Qalam
                 List<ParagraphInfo> translatedParagraphs = new List<ParagraphInfo>();
                 foreach (KeyValuePair<string, List<ParagraphInfo>> part in prepared)
                 {
+                    // The previous paragraph carries the references that make a
+                    // pronoun or a short sentence clear on its own.
+                    string previous = null;
                     foreach (ParagraphInfo paragraph in part.Value)
                     {
                         token.ThrowIfCancellationRequested();
                         try
                         {
-                            string translated = await translator.TranslateAsync(paragraph.Text, target, token).ConfigureAwait(false);
+                            string translated = await translator
+                                .TranslateAsync(paragraph.Text, target, token, previous).ConfigureAwait(false);
                             if (!string.IsNullOrWhiteSpace(translated))
                             {
                                 paragraph.Translation = translated;
@@ -369,6 +380,7 @@ namespace Qalam
                             Logger.Write("docx paragraph skipped: " + ex.Message);
                         }
 
+                        if (!string.IsNullOrWhiteSpace(paragraph.Text)) previous = paragraph.Text;
                         processed++;
                         DocumentProgress update = new DocumentProgress();
                         update.Done = processed;

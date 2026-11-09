@@ -240,6 +240,7 @@ namespace Qalam
             Dictionary<string, object> body = Body(request);
             string text = Value(body, "text");
             string target = Value(body, "target");
+            string context = Value(body, "context");
             if (string.IsNullOrEmpty(text) || text.Trim().Length == 0)
             {
                 SendJson(stream, 400, Error("Text is required."));
@@ -261,7 +262,7 @@ namespace Qalam
                 return;
             }
 
-            TranslationOutcome outcome = _translator.TranslateAsync(text, target).GetAwaiter().GetResult();
+            TranslationOutcome outcome = _translator.TranslateAsync(text, target, context).GetAwaiter().GetResult();
             if (outcome == null || string.IsNullOrEmpty(outcome.Text))
             {
                 SendJson(stream, 502, Error("No translation returned."));

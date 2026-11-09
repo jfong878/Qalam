@@ -33,6 +33,7 @@ HEADING = "سُجُودُ السَّهْوِ\n" + EXACT
 CHINESE = """知命者不怨天，知己者不怨人。
 禍生於欲得，福生於自禁。聖人以心導耳目，小人以耳目導心。
 爲善者天報以德。爲不善者天報以禍。"""
+PRAYER = """إِنَّ صَلاَتَنَا هَذِهِ لاَ يَصْلُحُ فِيهَا شَىْءٌ مِنْ كَلاَمِ النَّاسِ إِنَّمَا هُوَ التَّسْبِيحُ وَالتَّكْبِيرُ وَتِلاَوَةُ الْقُرْآنِ"""
 
 
 def post(url: str, body: dict) -> dict:
@@ -109,7 +110,15 @@ def main() -> int:
             (OUT / "chinese-results.json").write_text(
                 json.dumps(chinese, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            print(json.dumps({"arabic": results, "chinese": chinese}, ensure_ascii=False, indent=2))
+            prayer = post(
+                f"http://127.0.0.1:{PORT}/api/translate?token={TOKEN}",
+                {"text": PRAYER, "target": "en"},
+            )
+            prayer["label"] = "prayer"
+            (OUT / "prayer-results.json").write_text(
+                json.dumps(prayer, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            print(json.dumps({"arabic": results, "chinese": chinese, "prayer": prayer}, ensure_ascii=False, indent=2))
         finally:
             if process.poll() is None:
                 process.kill()

@@ -53,6 +53,7 @@ $cscArgs = @(
     (Join-Path $root 'src\Colloquial.cs')
     (Join-Path $root 'src\Pronunciation.cs')
     (Join-Path $root 'src\LocalModel.cs')
+    (Join-Path $root 'src\TranslationContext.cs')
     (Join-Path $root 'src\Grammar.cs')
     (Join-Path $root 'src\Lexicon.cs')
     (Join-Path $root 'src\Concordance.cs')

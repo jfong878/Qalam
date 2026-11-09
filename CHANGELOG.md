@@ -21,6 +21,17 @@ rank the senses and the card credit names the ranking context; this is not full
 sentence disambiguation. The packs are bundled, work offline, and are attributed under
 their open licenses. The translation path is unchanged; Hans Wehr is not bundled.
 
+Translation now carries an optional surrounding passage. Document translation feeds
+the preceding paragraph, and the mobile `/api/translate` endpoint accepts a `context`
+field. The local model resolves pronouns and keeps terminology consistent with that
+passage, and a fragment too short to identify borrows its source language from it: a
+bare kanji inside a Japanese passage is no longer sent as Chinese. Google and MyMemory
+still translate the fragment itself, so the passage guides language choice rather than
+the engine. The local output cleaner now removes wrappers such as “Here is the English
+translation of the source text,” so a valid local answer is no longer discarded as
+unusable. Local requests now send an explicit context window sized to the selection
+and its passage; this keeps larger models inside the memory a smaller machine has.
+
 ## 1.0.0 — 2026-11-03
 
 Initial public Windows build with automatic GitHub updates. The setup is unsigned; Windows SmartScreen may warn on first download.

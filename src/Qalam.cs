@@ -57,6 +57,12 @@ namespace Qalam
             if (args.Any(a => string.Equals(a, "--lexiconuitest", StringComparison.OrdinalIgnoreCase)))
                 return LexiconSelfTest.RunUi(args);
 
+            if (args.Any(a => string.Equals(a, "--contexttest", StringComparison.OrdinalIgnoreCase)))
+                return TranslationContextSelfTest.Run(args);
+
+            if (args.Any(a => string.Equals(a, "--contextcompare", StringComparison.OrdinalIgnoreCase)))
+                return TranslationContextCompare.Run(args);
+
             if (args.Any(a => string.Equals(a, "--buildconcordance", StringComparison.OrdinalIgnoreCase)))
                 return ConcordanceBuilder.Run(args);
 
@@ -851,9 +857,13 @@ namespace Qalam
             return "auto";
         }
 
-        public async Task<TranslationOutcome> TranslateAsync(string text, string target)
+        // The optional context is the surrounding passage. It lets a short
+        // fragment borrow its source language from the text around it and gives
+        // the local model the references a sentence on its own cannot resolve.
+        public async Task<TranslationOutcome> TranslateAsync(string text, string target, string context = null)
         {
-            string detected = Colloquial.DetectLanguage(text);
+            string passage = TranslationContext.Clean(context);
+            string detected = TranslationContext.DetectSource(text, passage, target);
 
             // A fully covered colloquial phrase has a curated rendering. This is
             // deterministic, works offline, and keeps the intended register.
@@ -898,7 +908,7 @@ namespace Qalam
                 try
                 {
                     TranslationOutcome offline = await _local
-                        .TranslateGeneralAsync(text, offlineSource, target).ConfigureAwait(false);
+                        .TranslateGeneralAsync(text, offlineSource, target, passage).ConfigureAwait(false);
                     if (offline != null)
                     {
                         Logger.Write("translate offline " + (detected == null ? "?" : detected) + "->" + target);
@@ -923,7 +933,8 @@ namespace Qalam
                 // available, then fall through to the online services if it is not.
                 try
                 {
-                    TranslationOutcome local = await _local.TranslateAsync(text, detected, target).ConfigureAwait(false);
+                    TranslationOutcome local = await _local
+                        .TranslateAsync(text, detected, target, passage).ConfigureAwait(false);
                     if (local != null)
                     {
                         Logger.Write("translate local " + (detected == null ? "?" : detected) + "->" + target);
@@ -989,7 +1000,7 @@ namespace Qalam
                 try
                 {
                     TranslationOutcome local = await _local
-                        .TranslateGeneralAsync(text, source, target).ConfigureAwait(false);
+                        .TranslateGeneralAsync(text, source, target, passage).ConfigureAwait(false);
                     if (local != null) return local;
                 }
                 catch (Exception ex)

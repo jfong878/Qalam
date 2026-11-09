@@ -359,7 +359,7 @@ and run `Install Qalam.cmd`. The package does not include the local config, hist
 study deck, or access token.
 
 The HTTP API is intentionally small: `/api/health`, `/api/languages`,
-`/api/translate`, `/api/rewrite`, `/api/report`, `/api/corpus`, `/api/study`,
+`/api/translate` (which accepts an optional `context` passage), `/api/rewrite`, `/api/report`, `/api/corpus`, `/api/study`,
 `/api/study/add`, `/api/study/grade`, and `/api/study/import`, plus the
 authenticated `/download/windows` package route. Every request requires the
 `X-Qalam-Token` header (or the `token` query parameter). `--mobiletest --out FILE`
