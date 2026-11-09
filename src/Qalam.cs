@@ -2963,6 +2963,7 @@ namespace Qalam
         private readonly TextBlock _langPair;
         private readonly Border _contextBadge;
         private readonly TextBlock _contextNote;
+        private readonly TextBlock _contextTip;
         private readonly Button _targetButton;
         private readonly ContextMenu _targetMenu;
         private readonly TextBlock _status;
@@ -3058,8 +3059,13 @@ namespace Qalam
             _contextBadge.Padding = new Thickness(6, 2, 6, 2);
             _contextBadge.Margin = new Thickness(0, 0, 10, 0);
             _contextBadge.VerticalAlignment = VerticalAlignment.Center;
-            _contextBadge.ToolTip = "The paragraph around the selection was sent as context.";
             _contextBadge.Visibility = Visibility.Collapsed;
+
+            _contextTip = new TextBlock();
+            _contextTip.Text = "The paragraph around the selection was sent as context.";
+            _contextTip.TextWrapping = TextWrapping.Wrap;
+            _contextTip.MaxWidth = 360;
+            _contextBadge.ToolTip = _contextTip;
 
             _contextNote = Ui.Label("PARAGRAPH CONTEXT", 9.0, Ui.Gold, FontWeights.SemiBold);
             _contextBadge.Child = _contextNote;
@@ -3484,6 +3490,9 @@ namespace Qalam
             _currentResult = result;
             _contextBadge.Visibility = string.IsNullOrEmpty(result.Context)
                 ? Visibility.Collapsed : Visibility.Visible;
+            _contextTip.Text = string.IsNullOrEmpty(result.Context)
+                ? "The paragraph around the selection was sent as context."
+                : "The paragraph around the selection was sent as context:\n\n" + result.Context.Trim();
             if (_viewInAppButton != null)
                 _viewInAppButton.IsEnabled = result != null && !result.TashkeelOnly &&
                     string.IsNullOrEmpty(result.Error) && !string.IsNullOrEmpty(result.Translation);
