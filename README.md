@@ -21,6 +21,7 @@ see [ANALYSIS.md](ANALYSIS.md).
    enclosing paragraph, then falls back to the clipboard when the app does not expose
    a text selection. The paragraph is sent as context so the translation resolves
    references around the selection; a clipboard-only fallback has no paragraph to read.
+   A small **PARAGRAPH CONTEXT** label marks when the passage was used.
 4. A popup appears next to the cursor with:
    - the detected → target language and the translation,
    - **Tashkeel** for the Arabic side or **Pinyin** for Chinese text, generated

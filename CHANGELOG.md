@@ -27,7 +27,8 @@ field. The desktop popup reads the enclosing paragraph through UI Automation, so
 or sentence selected in another application arrives with the text on either side of
 it; the clipboard fallback has no paragraph to read. View in App keeps that passage
 with the result, so re-running the translation in the full window resolves the same
-references. The local model resolves pronouns and keeps terminology consistent with that
+references. A small PARAGRAPH CONTEXT label appears in the popup and result card when it
+was used. The local model resolves pronouns and keeps terminology consistent with that
 passage, and a fragment too short to identify borrows its source language from it: a
 bare kanji inside a Japanese passage is no longer sent as Chinese. Google and MyMemory
 still translate the fragment itself, so the passage guides language choice rather than

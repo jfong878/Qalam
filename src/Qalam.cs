@@ -2961,6 +2961,8 @@ namespace Qalam
         private readonly Button _translationListenButton;
         private readonly Grid _translationRow;
         private readonly TextBlock _langPair;
+        private readonly Border _contextBadge;
+        private readonly TextBlock _contextNote;
         private readonly Button _targetButton;
         private readonly ContextMenu _targetMenu;
         private readonly TextBlock _status;
@@ -3045,12 +3047,30 @@ namespace Qalam
             Grid.SetColumn(brand, 0);
             header.Children.Add(brand);
 
+            StackPanel meta = new StackPanel();
+            meta.Orientation = Orientation.Horizontal;
+            meta.HorizontalAlignment = HorizontalAlignment.Right;
+            meta.VerticalAlignment = VerticalAlignment.Center;
+
+            _contextBadge = new Border();
+            _contextBadge.Background = Ui.GoldWash;
+            _contextBadge.CornerRadius = new CornerRadius(4);
+            _contextBadge.Padding = new Thickness(6, 2, 6, 2);
+            _contextBadge.Margin = new Thickness(0, 0, 10, 0);
+            _contextBadge.VerticalAlignment = VerticalAlignment.Center;
+            _contextBadge.ToolTip = "The paragraph around the selection was sent as context.";
+            _contextBadge.Visibility = Visibility.Collapsed;
+
+            _contextNote = Ui.Label("PARAGRAPH CONTEXT", 9.0, Ui.Gold, FontWeights.SemiBold);
+            _contextBadge.Child = _contextNote;
+            meta.Children.Add(_contextBadge);
+
             _langPair = Ui.Label("", 10.5, Ui.Gold, FontWeights.SemiBold);
-            _langPair.HorizontalAlignment = HorizontalAlignment.Right;
             _langPair.VerticalAlignment = VerticalAlignment.Center;
             _langPair.Margin = new Thickness(0, 0, 10, 0);
-            Grid.SetColumn(_langPair, 1);
-            header.Children.Add(_langPair);
+            meta.Children.Add(_langPair);
+            Grid.SetColumn(meta, 1);
+            header.Children.Add(meta);
 
             _targetButton = Ui.SmallOutlineButton("EN", delegate { OpenTargetMenu(); });
             _targetButton.FontSize = 10.5;
@@ -3427,6 +3447,7 @@ namespace Qalam
             if (_sourceListenButton != null) _sourceListenButton.IsEnabled = !string.IsNullOrEmpty(_sourceText);
             if (_translationListenButton != null) _translationListenButton.IsEnabled = false;
             _status.Text = "";
+            _contextBadge.Visibility = Visibility.Collapsed;
             UpdateTargetButton();
             _tashkeelPanel.Visibility = Visibility.Collapsed;
             ResetTranscription();
@@ -3461,6 +3482,8 @@ namespace Qalam
             _translation.FontSize = 21;
             _copyButton.IsEnabled = true;
             _currentResult = result;
+            _contextBadge.Visibility = string.IsNullOrEmpty(result.Context)
+                ? Visibility.Collapsed : Visibility.Visible;
             if (_viewInAppButton != null)
                 _viewInAppButton.IsEnabled = result != null && !result.TashkeelOnly &&
                     string.IsNullOrEmpty(result.Error) && !string.IsNullOrEmpty(result.Translation);

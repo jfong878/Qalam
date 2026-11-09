@@ -30,6 +30,8 @@ namespace Qalam
         private readonly TextBlock _sourceText;
         private readonly TextBlock _translation;
         private readonly TextBlock _langPair;
+        private readonly Border _contextBadge;
+        private readonly TextBlock _contextNote;
         private readonly TextBlock _tashkeelText;
         private readonly TextBlock _tashkeelTitle;
         private string _transcriptionSpeech = "";
@@ -339,9 +341,26 @@ namespace Qalam
             resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+            StackPanel resultHeading = new StackPanel();
+            resultHeading.Orientation = Orientation.Horizontal;
+
             TextBlock resultLabel = Ui.Label("TRANSLATION", 9.5, Ui.Gold, FontWeights.SemiBold);
             resultLabel.VerticalAlignment = VerticalAlignment.Center;
-            resultHeader.Children.Add(resultLabel);
+            resultHeading.Children.Add(resultLabel);
+
+            _contextBadge = new Border();
+            _contextBadge.Background = Ui.GoldWash;
+            _contextBadge.CornerRadius = new CornerRadius(4);
+            _contextBadge.Padding = new Thickness(6, 2, 6, 2);
+            _contextBadge.Margin = new Thickness(8, 0, 0, 0);
+            _contextBadge.VerticalAlignment = VerticalAlignment.Center;
+            _contextBadge.ToolTip = "The paragraph around the selection was sent as context.";
+            _contextBadge.Visibility = Visibility.Collapsed;
+
+            _contextNote = Ui.Label("PARAGRAPH CONTEXT", 9.0, Ui.Gold, FontWeights.SemiBold);
+            _contextBadge.Child = _contextNote;
+            resultHeading.Children.Add(_contextBadge);
+            resultHeader.Children.Add(resultHeading);
 
             _langPair = Ui.Label("", 10.5, Ui.Muted, FontWeights.SemiBold);
             _langPair.VerticalAlignment = VerticalAlignment.Center;
@@ -1091,6 +1110,8 @@ namespace Qalam
             if (_tashkeelCard != null) _tashkeelCard.Visibility = Visibility.Collapsed;
             if (_tashkeelText != null) _tashkeelText.Text = "";
             _resultCard.Visibility = Visibility.Visible;
+            _contextBadge.Visibility = string.IsNullOrEmpty(result.Context)
+                ? Visibility.Collapsed : Visibility.Visible;
             if (_lexiconCard != null) _lexiconCard.Visibility = Visibility.Collapsed;
             _sourceText.Text = result.SourceText ?? "";
             _langPair.Text = (string.IsNullOrEmpty(result.Detected) ? "?" : result.Detected.ToUpperInvariant())
