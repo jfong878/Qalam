@@ -1,8 +1,8 @@
-# Ribaaṭ Transliteration System — The Eight Core Rules
+# Anṣaaree Transliteration System — The Core Rules
 
 Every title, tooltip, hover card, catalog entry, and transliteration across the
-Ribaaṭ Initiative site (`index.html`, `quran-reader.html`), the Maktabat-Abee-Ṣaaliḥ
-library app, and the Anṣaar-us-Sunnah waqf site follows one fixed spelling system,
+Maktabat-Abee-Ṣaaliḥ library app, the Anṣaar-us-Sunnah waqf site, and every other
+project that carries a copy of this document follows one fixed spelling system,
 so the Arabic is pronounced exactly the way it is written.
 
 This system **replaces** the legacy Quran.com-style word-by-word transliteration
@@ -34,7 +34,7 @@ written plain; 'Ayn and Hamzah stay as straight ASCII apostrophes (`'`).
 
 | Arabic | Latin | Examples |
 |--------|-------|----------|
-| ص | `ṣ` | Ṣaaliḥ · Ṣalaah · Uṣool |
+| ص | `ṣ` | Ṣaaliḥ · Ṣalaah · Uṣool · Anṣaaree |
 | ض | `ḍ` | Nawaaqiḍ · Maḍmoon · Ramaḍaan · Ḍuhaa |
 | ط | `ṭ` | Ṭaaifah · Ṭareeq · Khuṭbah |
 | ح | `ḥ` | Ḥadeeth · Tawḥeed · Raḥmaan |
@@ -54,7 +54,11 @@ Notes:
   it assimilates like every other sun letter (`AdH-` standalone, `udH-` after
   a Muḍaaf head).
 - ʿAin (ع) and Hamzah (ء) are straight apostrophes: `'Aqeedah`, `'Aaṣim`,
-  `Qur'aan`, `Shu'bah`. Never the curly glyphs.
+  `'Eesaa`, `'Eed`, `Qur'aan`, `Shu'bah`. Never the curly glyphs.
+- **Capital emphatics are word-initial only.** Ṣ/Ḍ/Ṭ/Ḥ are capitalized only
+  when they open a word (including a title word) — `Riyaaḍ uṣ-Ṣaaliḥeen`; a
+  word-final or word-internal emphatic stays lowercase. ظ is the `dH`/`DH`
+  digraph, never a dotted letter (its casing follows Rule 8).
 - Ḥaa (ح) is `ḥ`, not `h` — so `Faatiḥah`, `Aṣ-Ṣalaah`, `Al-Ḥadeeth`.
 
 ## 2. Alif-Laam with the Ḥuroof ush-Shamseeyah
@@ -131,7 +135,14 @@ of `al-` is replaced by the case vowel of the preceding word.
 |-------------------|-------|---------|
 | Rafa' — Nominative | `u` | Jawaab uṣ-Ṣaḥeeḥ · Fasl ul-Kalaam |
 | Nasb — Accusative | `a` | Naṣr al-Islaam · Dars al-Manṭiq |
-| Jarr — Genitive | `i` | 'Ilm il-Bayaan · Ibn il-Qayyim il-Jawzeeyah |
+| Jarr — Genitive | `i` | 'Ilm il-Bayaan · Ibn il-Qayyim il-Jawzeeyah · Ibn Rajab il-Ḥanbalee |
+
+**Iḍāfah guardrail:** the glide is not limited to the Muḍaaf noun itself; it
+also applies to a genitive adjective after the Muḍaaf Ilayh. `Ibn Rajab
+il-Ḥanbalee` follows `Ibn(u) Rajab(i)l-Ḥanbalee`: `Rajab` is genitive after
+`Ibn`, and its `i` glides into the article. The same pattern gives `Ibn
+il-Qayyim il-Jawzeeyah`. Do not apply the glide at Waqf or where the article is
+not connected in Waṣl.
 
 Sun-letter glides merge into the assimilated letter itself — `Jawaab uṣ-Ṣaḥeeḥ`
 (never `Jawaab aṣ-Ṣaḥeeḥ`); moon letters simply take the glide on the Laam.
@@ -257,10 +268,14 @@ Rule 3 applies only to genuine ة words; these words are exempt forever.
 ## 6. Long vowels, the ABSOLUTE YAA' rule, and technical terms
 
 - **Long vowels are written doubled** — `aa`, `ee`, `oo` (Ṣaaliḥ, Raḥmaan,
-  Qaaloon, Ad-Dooree, 'Ishaa', 'Aṣr). No macrons, no circumflexes.
+  Qaaloon, Ad-Dooree, 'Ishaa', 'Aṣr, 'Eesaa, 'Eed). No macrons, no circumflexes.
+- **ʿAyn-initial names keep the doubled long vowel** — `'Eesaa` (عيسى) and
+  `'Eed` (عيد; plural `'Eeds`). The apostrophe is the ʿAyn and the long vowel is
+  written in full: never `'Isaa`/`'Id`, and never the bare `Isa`/`Eid`. There is
+  no single-`i` exception for these two words.
 - **ABSOLUTE YAA' RULE:** a final long-vowel Yaa' (ي) closing an isolated
   word, name, or nisbah suffix maps strictly to the double vowel `-ee` —
-  `as-Sijistaanee`, `il-Albaanee`, `Deen`, `Saheeh`. Never truncate to a
+  `Anṣaaree`, `as-Sijistaanee`, `il-Albaanee`, `Deen`, `Saheeh`. Never truncate to a
   single `-i` or `-y`. (Consonantal yaa' forms — the dual `-ay`, the genitive
   `-yi`, the doubled `-iyyi` — are not long-vowel finals and keep their own
   spellings.)
@@ -391,26 +406,34 @@ Full subtitle shape shared by every branch:
 
 ---
 
-*This document is the source of truth for all three projects
-(Ribaaṭ-Initiative, Maktabat-Abee-Ṣaaliḥ, Anṣaar-us-Sunnah-International-Waqf);
-each carries a synchronized copy. Enforcement is codified in
+*This document is the source of truth for every project that carries a
+synchronized copy (Maktabat-Abee-Ṣaaliḥ, Anṣaar-us-Sunnah-International-Waqf,
+Qalam, RizqAssess, yt-dlp); each copy is kept byte-identical to this one. Enforcement is codified in
 `tools/scheme-data.js` (MARBOOTAH_T, SUN_FOLD, CONSTRUCT_CLOSE, U_FORM,
 SOORAT_CONSTRUCT, MUQATTAAT_COORDS, CASE_VOWELS, ABDULLAAH_INFL, NISBAH,
 ABSOLUTE_YAA, DIPTOTES_GEN_A, AUTHOR_SCHEMA, DH_DIGRAPH — U_FORM derives from
 SUN_FOLD and SOORAT_CONSTRUCT.head from MARBOOTAH_T, so neither can silently
-disagree). The pages carry generated inline copies; `node tools/scheme-data.js
---sync` regenerates them and `tools/test-names.js` verifies the sync.
-`tools/check-alif-laam.js` enforces article folding, canonical name spellings,
-the Soorat construct, the Taa ul-Marbootah -t rule, and the Rule 4 conjunction
-freeze; `tools/check-transliteration.js` pins the engine outputs (including the
-Muqaṭṭa'aat coordinate interceptions and the DH/dH digraph) over a 77,430-word
-corpus scan; `tools/check-doc.js` runs every example in this document through
-those same rules (deliberate wrong-form illustrations — "Al-Shams", "Al-Sabt",
-"Soorah Yoosuf" — are allowlisted counter-examples). Run `bash .freebuff/check.sh`
-(or `powershell -File .freebuff/check.ps1`) before publishing any transliterated
+disagree), and the Muṣḥaf reader carries a generated inline copy of those blocks
+between `/*<scheme-data:…>*/` markers. Three checks run against it:
+`node check-diacritics.mjs` (sun-letter article folding, canonical name
+spellings, the Taa ul-Marbootah -t rule and the wa-coordination pausa, over the
+catalogue's display strings, served HTML and documentation),
+`node check-translit-consistency.mjs` (author names in `curriculum.json`) and
+`node tools/check-transliteration.cjs` (the engine outputs, including the
+Muqaṭṭa'aat coordinate interceptions and the DH/dH digraph, over a 77,430-word
+corpus scan). Run `npm run checks:static` before publishing any transliterated
 content.*
 
 
 
 
 
+
+---
+
+## 13. Fee + definite article assimilation (Anṣaaree scheme)
+
+When the preposition *fee* (*فِي*) precedes the definite article *al-* (*ال*), assimilation follows the same *ḥuroof ush-shamseeyah* rules as article folding:
+
+- **Moon letters** (*al-*) assimilate: *fee al-* → *feel-* (e.g., *fee al-Kitaab* → *Feel-Kitaab*, *fee al-Fiqh* → *Feel-Fiqh*).
+- **Sun letters** assimilate the *lam*: *fee ash-* → *feesh-*, *fee as-* → *fees-*, *fee aṣ-* → *feeṣ-*, *fee aḍ-* → *feeḍ-*, *fee aṭ-* → *feeṭ-*, *fee aẓ-* → *feeẓ-*, *fee ath-* → *feeth-*, *fee adh-* → *feedh-*, *fee ar-* → *feer-*, *fee az-* → *feez-*, *fee an-* → *feen-*, *fee ad-* → *feed-*, *fee at-* → *feet-* (e.g., *fee ash-Shams* → *Feesh-Shams*, *fee as-Sama'* → *Fees-Samaa'*).
