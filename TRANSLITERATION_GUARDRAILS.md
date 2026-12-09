@@ -184,7 +184,7 @@ only Iḍāfah and standard Waṣl (non-conjunction) trigger the -at ending.
 | yt-dlp | ✓ | ✓ | ✓ | — |
 | KernSifter | — | — | ✓ | — |
 | freebuff | — | — | ✓ | — |
-| Tajdeed Initiative | ✓ | — | ✓ | — |
+| Tajdeed Initiative | ✓ | ✓ | ✓ | — |
 
 Projects marked "—" do not currently use transliterated Arabic but MUST still observe
 this policy: if they ever add transliterated content, it must conform to the scheme.
@@ -211,8 +211,8 @@ To propagate a change to the transliteration scheme across all projects:
    node tools/sync-transliteration-docs.mjs
    ```
    The tool copies `TRANSLITERATION.md` to Anṣaar-us-Sunnah-International-Waqf, Qalam,
-   RizqAssess and yt-dlp, and `TRANSLITERATION_GUARDRAILS.md` to those four plus
-   KernSifter, freebuff and Tajdeed Initiative.
+   RizqAssess, yt-dlp and Tajdeed Initiative, and `TRANSLITERATION_GUARDRAILS.md` to
+   all five plus KernSifter and freebuff.
 3. Verify, writing nothing: `node tools/sync-transliteration-docs.mjs --check`
    It names every copy that drifted and exits non-zero.
 
