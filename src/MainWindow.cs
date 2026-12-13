@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Speech.Recognition;
 using Drawing = System.Drawing;
 
 namespace Qalam
@@ -35,6 +36,11 @@ namespace Qalam
         private readonly TextBlock _contextTip;
         private readonly TextBlock _tashkeelText;
         private readonly TextBlock _tashkeelTitle;
+        private readonly TextBlock _tashkeelRoman;
+        private readonly StackPanel _inlineTransliteration;
+        private readonly TextBlock _inputRoman;
+        private readonly Button _restoreOriginalButton;
+        private string _originalInputText = "";
         private string _transcriptionSpeech = "";
         private string _transcriptionSpeechLang = "ar";
         private string _transcriptionKind = "TASHKEEL";
@@ -61,6 +67,24 @@ namespace Qalam
         private readonly Button _sourceListenButton;
         private readonly Button _translationListenButton;
         private readonly Button _swapButton;
+        private readonly Button _dictateButton;
+        private readonly Button _dictatePicker;
+        private readonly ContextMenu _dictateMenu;
+        private readonly Button _whisperLanguageButton;
+        private readonly ContextMenu _whisperLanguageMenu;
+        private readonly TextBlock _dictateHint;
+        private List<RecognizerInfo> _dictationChoices;
+        private RecognizerInfo _dictationRecognizer;
+        private DictationEngine _dictation;
+        private WhisperDictation _whisper;
+        private bool _whisperDownloading;
+        // Sentinel stored in Config.DictationRecognizer: the picker holds
+        // culture names, so the bundled engine needs a name of its own.
+        private const string WhisperChoice = "whisper";
+        // The bundled model is offered for the two languages it was measured
+        // on; an explicit choice keeps dictation off the translation target.
+        private static readonly string[] WhisperLanguages = new string[] { "ar", "ur" };
+        private const string DefaultWhisperLanguage = "ar";
         private string _sourceSpeechText = "";
         private string _sourceSpeechLang = "";
         private string _translationSpeechText = "";
@@ -97,6 +121,9 @@ namespace Qalam
 
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
             {
+                // The microphone should never stay hot behind a hidden window.
+                if (_dictation != null) _dictation.Stop();
+                if (_whisper != null) _whisper.Dispose();
                 if (_allowClose) return;
                 e.Cancel = true;
                 Hide();
@@ -216,6 +243,8 @@ namespace Qalam
             _input.TextChanged += delegate
             {
                 UpdatePlaceholder();
+                HideInlineTransliteration();
+                UpdateSourceLineVisibility();
                 if (_wordingCard != null) _wordingCard.Visibility = Visibility.Collapsed;
                 if (string.IsNullOrWhiteSpace(_input.Text)) ResetResult();
             };
@@ -236,6 +265,92 @@ namespace Qalam
             inputHost.Children.Add(_placeholder);
             inputBorder.Child = inputHost;
             stack.Children.Add(inputBorder);
+
+            // A pasted Arabic line is vocalized in place, so the romanization
+            // sits under the text box instead of in a second card.
+            _inlineTransliteration = new StackPanel();
+            _inlineTransliteration.Margin = new Thickness(2, 8, 2, 0);
+            _inlineTransliteration.Visibility = Visibility.Collapsed;
+
+            Grid inlineHeader = new Grid();
+            inlineHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            inlineHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock inlineLabel = Ui.Label("TRANSLITERATION", 9.5, Ui.Gold, FontWeights.SemiBold);
+            inlineLabel.ToolTip = "The tashkeel is applied to the text above. Restore original removes it.";
+            inlineLabel.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(inlineLabel, 0);
+            inlineHeader.Children.Add(inlineLabel);
+
+            _restoreOriginalButton = Ui.SmallOutlineButton("Restore original",
+                delegate { RestoreOriginalText(); });
+            _restoreOriginalButton.Margin = new Thickness(8, 0, 0, 0);
+            _restoreOriginalButton.VerticalAlignment = VerticalAlignment.Center;
+            _restoreOriginalButton.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(_restoreOriginalButton, 1);
+            inlineHeader.Children.Add(_restoreOriginalButton);
+
+            _inlineTransliteration.Children.Add(inlineHeader);
+
+            _inputRoman = Ui.Label("", 13, Ui.Muted, FontWeights.Normal);
+            _inputRoman.TextWrapping = TextWrapping.Wrap;
+            _inputRoman.LineHeight = 20;
+            _inputRoman.FlowDirection = FlowDirection.LeftToRight;
+            _inputRoman.TextAlignment = TextAlignment.Left;
+            _inputRoman.Margin = new Thickness(0, 4, 0, 0);
+            _inlineTransliteration.Children.Add(_inputRoman);
+            stack.Children.Add(_inlineTransliteration);
+
+            // Dictation is deliberately its own row: the action row is already
+            // full, and a recognizer name is longer than any of its buttons.
+            Grid dictation = new Grid();
+            dictation.Margin = new Thickness(0, 8, 0, 0);
+            dictation.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            dictation.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            dictation.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            dictation.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            _dictateButton = Ui.SmallOutlineButton("Dictate", delegate { ToggleDictation(); });
+            _dictateButton.MinWidth = 74;
+            // WPF hides tooltips on disabled controls by default, but the busy
+            // state is disabled and its tooltip is the only explanation for
+            // the wait. Reserve the widest label's width too, or the picker
+            // beside the button slides every time the label changes.
+            ToolTipService.SetShowOnDisabled(_dictateButton, true);
+            _dictateButton.Width = WidestDictateWidth(_dictateButton.FontSize, _dictateButton.FontWeight);
+            _dictateButton.ToolTip = "Insert dictated text at the caret";
+            Grid.SetColumn(_dictateButton, 0);
+            dictation.Children.Add(_dictateButton);
+
+            _dictatePicker = Ui.SmallOutlineButton("Recognizer  \u25be", delegate { OpenDictateMenu(); });
+            _dictatePicker.FontSize = 10.5;
+            _dictatePicker.Foreground = Ui.Muted;
+            _dictatePicker.Margin = new Thickness(8, 0, 0, 0);
+            _dictatePicker.ToolTip = "Only the speech recognizers already installed on this PC are listed";
+            Grid.SetColumn(_dictatePicker, 1);
+            dictation.Children.Add(_dictatePicker);
+
+            _whisperLanguageButton = Ui.SmallOutlineButton("Arabic  \u25be", delegate { OpenWhisperLanguageMenu(); });
+            _whisperLanguageButton.FontSize = 10.5;
+            _whisperLanguageButton.Foreground = Ui.Muted;
+            _whisperLanguageButton.Margin = new Thickness(8, 0, 0, 0);
+            _whisperLanguageButton.Visibility = Visibility.Collapsed;
+            _whisperLanguageButton.ToolTip = "Whisper language \u2014 Arabic or Urdu (Persian is blocked)";
+            Grid.SetColumn(_whisperLanguageButton, 2);
+            dictation.Children.Add(_whisperLanguageButton);
+
+            _dictateHint = Ui.Label("Recognized on this PC \u00b7 text is inserted, never sent", 10, Ui.Faint, FontWeights.Normal);
+            _dictateHint.VerticalAlignment = VerticalAlignment.Center;
+            _dictateHint.HorizontalAlignment = HorizontalAlignment.Right;
+            _dictateHint.TextTrimming = TextTrimming.CharacterEllipsis;
+            _dictateHint.Margin = new Thickness(12, 0, 0, 0);
+            Grid.SetColumn(_dictateHint, 3);
+            dictation.Children.Add(_dictateHint);
+            stack.Children.Add(dictation);
+
+            _dictateMenu = BuildDictationMenu();
+            _whisperLanguageMenu = BuildWhisperLanguageMenu();
+            UpdateDictationButtons();
 
             Grid actions = new Grid();
             actions.Margin = new Thickness(0, 12, 0, 0);
@@ -469,6 +584,17 @@ namespace Qalam
             _tashkeelText.Margin = new Thickness(0, 8, 0, 0);
             tashkeelStack.Children.Add(_tashkeelText);
 
+            // The worker returns a romanization for the same line; it sits
+            // under the vocalized Arabic so both stay readable together.
+            _tashkeelRoman = Ui.Label("", 13, Ui.Muted, FontWeights.Normal);
+            _tashkeelRoman.TextWrapping = TextWrapping.Wrap;
+            _tashkeelRoman.LineHeight = 20;
+            _tashkeelRoman.FlowDirection = FlowDirection.LeftToRight;
+            _tashkeelRoman.TextAlignment = TextAlignment.Left;
+            _tashkeelRoman.Margin = new Thickness(0, 8, 0, 0);
+            _tashkeelRoman.Visibility = Visibility.Collapsed;
+            tashkeelStack.Children.Add(_tashkeelRoman);
+
             _tashkeelCard.Child = tashkeelStack;
             stack.Children.Add(_tashkeelCard);
 
@@ -591,7 +717,7 @@ namespace Qalam
             }
         }
 
-        public void ShowFromPopup(TranslationResult result)
+        public void ShowFromPopup(TranslationResult result, TranscriptionNote note)
         {
             if (result == null) return;
             try
@@ -607,12 +733,19 @@ namespace Qalam
                 _currentResult = result;
                 _lastTranslation = result.Translation ?? "";
                 if (_tashkeelCard != null) _tashkeelCard.Visibility = Visibility.Collapsed;
-                if (_tashkeelText != null) _tashkeelText.Text = "";
+                ClearTashkeel();
                 if (_grammarCard != null) _grammarCard.Visibility = Visibility.Collapsed;
                 if (_lexiconCard != null) _lexiconCard.Visibility = Visibility.Collapsed;
                 if (_wordingCard != null) _wordingCard.Visibility = Visibility.Collapsed;
                 ShowResult(result);
                 ShowLexicon(result.SourceText, result.Detected, result.Translation);
+                // The pop-up already asked the worker; reuse its vocalized text
+                // and romanization instead of making the same trip again.
+                if (note != null && !string.IsNullOrEmpty(note.Text))
+                    ShowTashkeelCard(note.Kind, note.Role, note.Text, note.Speech,
+                        note.SpeechLang, note.Transliteration);
+                else
+                    RefreshTranscription(result);
                 _status.Text = "Opened from the compact pop-up.";
                 _status.Foreground = Ui.Muted;
                 Activate();
@@ -648,6 +781,607 @@ namespace Qalam
             if (_placeholder == null) return;
             _placeholder.Visibility = string.IsNullOrEmpty(_input.Text)
                 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private List<RecognizerInfo> DictationChoices()
+        {
+            if (_dictationChoices == null) _dictationChoices = DictationEngine.Installed();
+            return _dictationChoices;
+        }
+
+        private RecognizerInfo SelectedRecognizer()
+        {
+            if (_dictationRecognizer != null) return _dictationRecognizer;
+            List<RecognizerInfo> choices = DictationChoices();
+            if (choices.Count == 0) return null;
+
+            // An explicit pick from a previous session outranks the language
+            // heuristic; without this the choice resets on every launch.
+            string saved = _config == null ? "" : (_config.DictationRecognizer ?? "");
+            if (saved.Length > 0)
+            {
+                foreach (RecognizerInfo info in choices)
+                {
+                    if (string.Equals(info.Culture.Name, saved, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _dictationRecognizer = info;
+                        return info;
+                    }
+                }
+                // No longer installed: fall through and re-pick silently.
+            }
+
+            // Prefer the language dictation will actually use, so the picker
+            // opens on a sensible recognizer instead of always the first one
+            // installed.
+            string target = DictationLanguage();
+            if (target.Length > 0)
+            {
+                foreach (RecognizerInfo info in choices)
+                {
+                    string code = info.Culture.TwoLetterISOLanguageName;
+                    if (string.Equals(info.Culture.Name, target, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(code, target, StringComparison.OrdinalIgnoreCase) ||
+                        target.StartsWith(code + "-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _dictationRecognizer = info;
+                        return info;
+                    }
+                }
+            }
+
+            System.Globalization.CultureInfo ui = System.Globalization.CultureInfo.CurrentUICulture;
+            foreach (RecognizerInfo info in choices)
+            {
+                if (string.Equals(info.Culture.Name, ui.Name, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(info.Culture.TwoLetterISOLanguageName, ui.TwoLetterISOLanguageName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _dictationRecognizer = info;
+                    return info;
+                }
+            }
+
+            foreach (RecognizerInfo info in choices)
+            {
+                if (string.Equals(info.Culture.TwoLetterISOLanguageName, "en", StringComparison.OrdinalIgnoreCase))
+                {
+                    _dictationRecognizer = info;
+                    return info;
+                }
+            }
+
+            _dictationRecognizer = choices[0];
+            return _dictationRecognizer;
+        }
+
+        private ContextMenu BuildDictationMenu()
+        {
+            ContextMenu menu = new ContextMenu();
+            menu.Background = Ui.Menu;
+            menu.Foreground = Ui.Bright;
+            menu.BorderBrush = Ui.InputBorder;
+
+            // The bundled engine leads: it is the only one that covers Arabic,
+            // Persian and Urdu, so it should not sit under Windows recognizers
+            // that cannot speak them.
+            bool bundled = WhisperDictation.Installed();
+            MenuItem local = new MenuItem();
+            local.Header = bundled
+                ? "Whisper \u00b7 local model"
+                : "Whisper \u00b7 download engine and model";
+            local.Tag = WhisperChoice;
+            local.Click += delegate
+            {
+                SetWhisperRecognizer();
+                if (!WhisperDictation.Installed()) StartWhisperDownload();
+            };
+            menu.Items.Add(local);
+            menu.Items.Add(new Separator());
+
+            List<RecognizerInfo> choices = DictationChoices();
+            if (choices.Count == 0)
+            {
+                MenuItem none = new MenuItem();
+                none.Header = "No Windows recognizers installed";
+                none.IsEnabled = false;
+                menu.Items.Add(none);
+            }
+            else
+            {
+                foreach (RecognizerInfo choice in choices)
+                {
+                    RecognizerInfo captured = choice;
+                    MenuItem item = new MenuItem();
+                    item.Header = DictationEngine.Describe(choice);
+                    item.Tag = choice;
+                    item.Click += delegate { SetDictationRecognizer(captured); };
+                    menu.Items.Add(item);
+                }
+            }
+
+            menu.Opened += delegate
+            {
+                // Both can change after the menu was built, so refresh them
+                // each time it opens.
+                local.Header = WhisperDictation.Installed()
+                    ? "Whisper \u00b7 local model"
+                    : "Whisper \u00b7 download engine and model";
+                local.IsEnabled = !_whisperDownloading;
+
+                bool whisper = WhisperChosen();
+                RecognizerInfo selected = SelectedRecognizer();
+                foreach (object entry in menu.Items)
+                {
+                    MenuItem item = entry as MenuItem;
+                    if (item == null) continue;
+                    string tagged = item.Tag as string;
+                    if (tagged != null)
+                    {
+                        item.IsChecked = whisper;
+                        continue;
+                    }
+                    RecognizerInfo info = item.Tag as RecognizerInfo;
+                    item.IsChecked = !whisper && info != null && selected != null &&
+                        string.Equals(info.Culture.Name, selected.Culture.Name, StringComparison.OrdinalIgnoreCase);
+                }
+            };
+            return menu;
+        }
+
+        private void OpenDictateMenu()
+        {
+            if (_dictateMenu == null) return;
+            _dictateMenu.PlacementTarget = _dictatePicker;
+            _dictateMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            _dictateMenu.IsOpen = true;
+        }
+
+        private ContextMenu BuildWhisperLanguageMenu()
+        {
+            ContextMenu menu = new ContextMenu();
+            menu.Background = Ui.Menu;
+            menu.Foreground = Ui.Bright;
+            menu.BorderBrush = Ui.InputBorder;
+
+            foreach (string code in WhisperLanguages)
+            {
+                string captured = code;
+                MenuItem item = new MenuItem();
+                item.Header = LanguageCatalog.NameOf(code);
+                item.Tag = code;
+                item.IsCheckable = true;
+                item.Click += delegate { SetWhisperLanguage(captured); };
+                menu.Items.Add(item);
+            }
+
+            menu.Opened += delegate
+            {
+                string selected = WhisperLanguage();
+                foreach (object entry in menu.Items)
+                {
+                    MenuItem item = entry as MenuItem;
+                    if (item == null) continue;
+                    item.IsChecked = string.Equals(item.Tag as string, selected,
+                        StringComparison.OrdinalIgnoreCase);
+                }
+            };
+            return menu;
+        }
+
+        private void OpenWhisperLanguageMenu()
+        {
+            if (_whisperLanguageMenu == null) return;
+            _whisperLanguageMenu.PlacementTarget = _whisperLanguageButton;
+            _whisperLanguageMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            _whisperLanguageMenu.IsOpen = true;
+        }
+
+        private void SetWhisperLanguage(string code)
+        {
+            string language = DefaultWhisperLanguage;
+            foreach (string offered in WhisperLanguages)
+            {
+                if (string.Equals(code, offered, StringComparison.OrdinalIgnoreCase))
+                    language = offered;
+            }
+
+            if (_config != null &&
+                !string.Equals(_config.WhisperLanguage, language, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.WhisperLanguage = language;
+                _config.Save();
+            }
+            UpdateDictationButtons();
+        }
+
+        private void SetDictationRecognizer(RecognizerInfo info)
+        {
+            if (info == null) return;
+            // The picker is disabled while listening: the previous engine may
+            // still be releasing the capture device, so stop first, then switch.
+            _dictationRecognizer = info;
+            if (_config != null)
+            {
+                _config.DictationRecognizer = info.Culture.Name;
+                _config.Save();
+            }
+            UpdateDictationButtons();
+        }
+
+        // The language the mic listens in.
+        //
+        // Explicit target: that language, unchanged.
+        //
+        // Auto only knows Arabic and English ("Auto \u21c4 Arabic/English"), so
+        // it follows the language the box is already written in, because
+        // dictation composes the source side and the target is the other side.
+        // This mirrors ResolveTarget: it targets English when the text holds
+        // Arabic, so the mic listens in Arabic there and in English otherwise.
+        // An empty box falls to Arabic, matching ResolveTarget's own empty
+        // branch and the default Target. Evaluated once per press, so the
+        // language cannot change under a running recording.
+        private string DictationLanguage()
+        {
+            if (_config == null) return "ar";
+            if (!_config.AutoTarget)
+                return string.IsNullOrEmpty(_config.Target) ? "ar" : _config.Target;
+
+            string text = _input == null ? "" : (_input.Text ?? "");
+            if (text.Trim().Length == 0) return "ar";
+            return ArabicText.ContainsArabic(text) ? "ar" : "en";
+        }
+
+        // The bundled model has an explicit language of its own. Once the user
+        // picks Arabic or Urdu, the target and the text's script cannot change
+        // it. Before any pick, a Persian target still shows the old guard; the
+        // measured Persian accuracy is why the picker does not offer it.
+        private string WhisperLanguage()
+        {
+            string code = _config == null ? "" : (_config.WhisperLanguage ?? "");
+            code = code.Trim();
+            foreach (string language in WhisperLanguages)
+            {
+                if (string.Equals(code, language, StringComparison.OrdinalIgnoreCase))
+                    return language;
+            }
+            if (BlockedWhisperLanguage(code)) return "fa";
+            if (code.Length == 0 && BlockedWhisperLanguage(DictationLanguage())) return "fa";
+            return DefaultWhisperLanguage;
+        }
+
+        // The bundled small model is kept for Arabic and Urdu. Persian measured
+        // 58.9% word error on the FLEURS clips, against 20.8% for Arabic and
+        // 34.4% for Urdu, so it is blocked instead of merely labelled: a press
+        // would insert wrong-language text and cost the recording.
+        private const string PersianBlockedHint =
+            "Persian is blocked: 58.9% word error on test clips";
+
+        private static bool BlockedWhisperLanguage(string code)
+        {
+            string tag = (code ?? "").Trim().ToLowerInvariant();
+            return tag == "fa" || tag.StartsWith("fa-", StringComparison.Ordinal);
+        }
+
+        private bool WhisperChosen()
+        {
+            return _config != null &&
+                string.Equals(_config.DictationRecognizer, WhisperChoice, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void SetWhisperRecognizer()
+        {
+            if (_config != null)
+            {
+                _config.DictationRecognizer = WhisperChoice;
+                _config.Save();
+            }
+            UpdateDictationButtons();
+        }
+
+        private void ToggleDictation()
+        {
+            if (WhisperChosen())
+            {
+                ToggleWhisper();
+                return;
+            }
+
+            if (_dictation == null)
+            {
+                _dictation = new DictationEngine();
+                _dictation.TextReady += InsertDictatedText;
+                _dictation.Problem += DictationProblem;
+            }
+
+            if (_dictation.Running)
+            {
+                _dictation.Stop();
+                _status.Text = "Dictation stopped.";
+                _status.Foreground = Ui.Muted;
+                UpdateDictationButtons();
+                return;
+            }
+
+            RecognizerInfo info = SelectedRecognizer();
+            if (info == null)
+            {
+                _status.Text = "No speech recognizer is installed on this PC.";
+                _status.Foreground = Ui.WarnBrush;
+                UpdateDictationButtons();
+                return;
+            }
+
+            // Otherwise the recognizer hears Qalam's own playback and types it back.
+            try { SpeechService.Stop(); }
+            catch { }
+
+            _dictation.Start(info);
+            if (_dictation.Running)
+            {
+                _status.Text = "Listening in " + DictationEngine.Describe(info) + " \u2014 speak, then press Stop.";
+                _status.Foreground = Ui.WarnBrush;
+                _input.Focus();
+            }
+            UpdateDictationButtons();
+        }
+
+        private void DictationProblem(string message)
+        {
+            Logger.Write("dictation: " + message);
+            _status.Text = "Dictation stopped: " + message;
+            _status.Foreground = Ui.ErrorBrush;
+            UpdateDictationButtons();
+        }
+
+        private void ToggleWhisper()
+        {
+            string language = WhisperLanguage();
+            if (BlockedWhisperLanguage(language))
+            {
+                _status.Text = "Persian is blocked for the local model: 58.9% word error on test clips.";
+                _status.Foreground = Ui.WarnBrush;
+                UpdateDictationButtons();
+                return;
+            }
+
+            if (!WhisperDictation.Installed())
+            {
+                // First press on a clean machine: fetch the engine and model.
+                // Nothing is recorded until the files are actually present.
+                StartWhisperDownload();
+                return;
+            }
+
+            if (_whisper == null)
+            {
+                _whisper = new WhisperDictation();
+                _whisper.TextReady += WhisperText;
+                _whisper.Problem += DictationProblem;
+                _whisper.Finished += WhisperFinished;
+            }
+
+            if (_whisper.Running)
+            {
+                // Already transcribing: the capture is closed, so there is
+                // nothing left to stop. The button is disabled for this.
+                if (!_whisper.Recording) return;
+
+                // Stopping is asynchronous: the transcript can take a while.
+                _whisper.Stop();
+                _status.Text = "Transcribing\u2026";
+                _status.Foreground = Ui.Muted;
+                UpdateDictationButtons();
+                return;
+            }
+
+            // Otherwise the microphone hears Qalam's own playback.
+            try { SpeechService.Stop(); }
+            catch { }
+
+            _whisper.Start(language);
+            if (_whisper.Running)
+            {
+                _status.Text = "Listening in " + LanguageCatalog.NameOf(language)
+                    + " \u2014 speak, then press Stop.";
+                _status.Foreground = Ui.WarnBrush;
+                _input.Focus();
+            }
+            UpdateDictationButtons();
+        }
+
+        // One-time setup for the local engine: about 198 MB, off the UI thread,
+        // reported in the status line. Safe to call twice; the second call only
+        // observes the first.
+        private void StartWhisperDownload()
+        {
+            if (_whisperDownloading) return;
+            if (WhisperDictation.Installed()) return;
+
+            _whisperDownloading = true;
+            _status.Text = "Downloading the Whisper engine and model\u2026";
+            _status.Foreground = Ui.WarnBrush;
+            UpdateDictationButtons();
+
+            WhisperSetup.Begin(
+                delegate(string text)
+                {
+                    _status.Text = text;
+                    _status.Foreground = Ui.WarnBrush;
+                },
+                delegate(bool ok, string message)
+                {
+                    _whisperDownloading = false;
+                    _status.Text = message;
+                    _status.Foreground = ok ? Ui.Muted : Ui.ErrorBrush;
+                    UpdateDictationButtons();
+                });
+        }
+
+        // Insert first, then describe it: Finished fires after Problem on a
+        // failed run, so the success message must not live there.
+        private void WhisperText(string text)
+        {
+            InsertDictatedText(text);
+            _status.Text = "Dictated.";
+            _status.Foreground = Ui.Muted;
+        }
+
+        private void WhisperFinished()
+        {
+            UpdateDictationButtons();
+        }
+
+        // Width of the outline button carrying its longest label, in DIPs. The
+        // template pads 9 px either side and draws a 1 px border; the remainder
+        // is slack for font rounding, so "Transcribing\u2026" cannot clip or
+        // resize the button it sits in.
+        private static double WidestDictateWidth(double fontSize, FontWeight weight)
+        {
+            TextBlock probe = new TextBlock();
+            probe.Text = "Transcribing\u2026";
+            probe.FontFamily = new FontFamily("Segoe UI");
+            probe.FontSize = fontSize;
+            probe.FontWeight = weight;
+            probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(probe.DesiredSize.Width) + 24;
+        }
+
+        private void UpdateDictationButtons()
+        {
+            if (_dictateButton == null) return;
+
+            // A download owns the row until it finishes: dictation cannot start
+            // without the files, so the button must not look ready.
+            if (_whisperDownloading)
+            {
+                _dictateButton.Content = "Downloading\u2026";
+                _dictateButton.Foreground = Ui.Muted;
+                _dictateButton.IsEnabled = false;
+                _dictateButton.Cursor = Cursors.Arrow;
+                _dictateButton.ToolTip = "Fetching the local engine and model";
+                if (_dictatePicker != null)
+                {
+                    _dictatePicker.Content = "Whisper  \u25be";
+                    _dictatePicker.IsEnabled = false;
+                }
+                if (_whisperLanguageButton != null)
+                {
+                    _whisperLanguageButton.Visibility = Visibility.Visible;
+                    _whisperLanguageButton.Content = LanguageCatalog.NameOf(WhisperLanguage()) + "  \u25be";
+                    _whisperLanguageButton.IsEnabled = false;
+                }
+                if (_dictateHint != null)
+                {
+                    _dictateHint.Visibility = Visibility.Visible;
+                    _dictateHint.Foreground = Ui.Faint;
+                    _dictateHint.Text = "One-time download \u00b7 text is inserted, never sent";
+                }
+                return;
+            }
+
+            bool whisper = WhisperChosen();
+            bool bundled = whisper && WhisperDictation.Installed();
+            RecognizerInfo info = whisper ? null : SelectedRecognizer();
+            bool running = whisper
+                ? (_whisper != null && _whisper.Running)
+                : (_dictation != null && _dictation.Running);
+
+            // The local model keeps Running true while whisper-cli works, but
+            // by then the microphone is closed and a press cannot stop it. So
+            // that wait is a busy state, not a Stop button that does nothing.
+            bool recording = whisper
+                ? (_whisper != null && _whisper.Recording)
+                : (_dictation != null && _dictation.Running);
+            bool transcribing = running && !recording;
+
+            // The bundled model listens in its own language. The target and the
+            // text's script describe translation, not what the microphone hears.
+            // Resolved once per press, so it cannot change under a recording.
+            string language = WhisperLanguage();
+            bool blocked = whisper && !running && BlockedWhisperLanguage(language);
+            string name = whisper
+                ? (bundled
+                    ? (blocked
+                        ? "Whisper \u00b7 " + LanguageCatalog.NameOf(language) + " (blocked)"
+                        : "Whisper")
+                    : "Whisper (needs download)")
+                : (info == null ? "No recognizers" : DictationEngine.Describe(info));
+
+            _dictateButton.Content = transcribing
+                ? "Transcribing\u2026"
+                : (recording ? "Stop" : "Dictate");
+            _dictateButton.Foreground = transcribing || blocked
+                ? Ui.Muted
+                : (recording ? Ui.ErrorBrush : Ui.Gold);
+            _dictateButton.IsEnabled = !transcribing && !blocked;
+            _dictateButton.Cursor = transcribing || blocked ? Cursors.Arrow : Cursors.Hand;
+            if (transcribing)
+                _dictateButton.ToolTip = "The local model is still working through the recording";
+            else if (blocked)
+                _dictateButton.ToolTip = PersianBlockedHint;
+            else if (recording)
+                _dictateButton.ToolTip = "Stop dictation";
+            else if (whisper)
+                _dictateButton.ToolTip = bundled
+                    ? "Dictate with the local model \u2014 text is inserted at the caret"
+                    : "Download the local engine and model, about 198 MB";
+            else
+                _dictateButton.ToolTip = info == null
+                    ? "No Windows speech recognizer is installed"
+                    : "Dictate with " + DictationEngine.Describe(info)
+                      + " \u2014 text is inserted at the caret";
+
+            if (_dictatePicker != null)
+            {
+                _dictatePicker.Content = name + "  \u25be";
+                _dictatePicker.IsEnabled = !running && (whisper || info != null);
+            }
+            if (_whisperLanguageButton != null)
+            {
+                _whisperLanguageButton.Visibility = whisper ? Visibility.Visible : Visibility.Collapsed;
+                _whisperLanguageButton.Content = LanguageCatalog.NameOf(language) + "  \u25be";
+                _whisperLanguageButton.IsEnabled = !running;
+            }
+            if (_dictateHint != null)
+            {
+                _dictateHint.Visibility = whisper || info != null ? Visibility.Visible : Visibility.Collapsed;
+                _dictateHint.Foreground = blocked ? Ui.WarnBrush : Ui.Faint;
+                _dictateHint.Text = blocked
+                    ? PersianBlockedHint
+                    : (whisper
+                        ? "Batch dictation \u00b7 about 15\u201320 seconds per press"
+                        : "Recognized on this PC \u00b7 text is inserted, never sent");
+            }
+        }
+
+        private void InsertDictatedText(string text)
+        {
+            if (_input == null || string.IsNullOrEmpty(text)) return;
+
+            string existing = _input.Text ?? "";
+            int start = _input.SelectionStart;
+            int length = _input.SelectionLength;
+            if (start < 0 || start > existing.Length) start = existing.Length;
+            if (length < 0 || start + length > existing.Length) length = existing.Length - start;
+
+            string before = existing.Substring(0, start);
+
+            // Utterances arrive one at a time, so join them the way a person
+            // would: a space between words and phrases, none after punctuation.
+            string insert = text;
+            if (before.Length > 0 && !char.IsWhiteSpace(before[before.Length - 1]) &&
+                insert.Length > 0 && !char.IsPunctuation(insert[0]))
+                insert = " " + insert;
+
+            // Assigning Text rebuilds the box and wipes its undo stack, so a bad
+            // transcription could not be taken back. Replacing the selection is
+            // an ordinary edit: one Ctrl+Z removes it, and the caret ends up
+            // after the inserted text.
+            _input.Select(start, length);
+            _input.SelectedText = insert;
+            _input.CaretIndex = start + insert.Length;
+            _input.Focus();
+            UpdatePlaceholder();
         }
 
         private ContextMenu BuildTargetMenu()
@@ -827,6 +1561,9 @@ namespace Qalam
             if (!string.IsNullOrEmpty(code)) _config.Target = code;
             _config.Save();
             UpdateTargetButton();
+            // The dictation row names the language the mic will use, so it has
+            // to follow a target change, including into Persian.
+            UpdateDictationButtons();
         }
 
         private void SwapLanguages()
@@ -864,6 +1601,7 @@ namespace Qalam
             _config.Target = source;
             _config.Save();
             UpdateTargetButton();
+            UpdateDictationButtons();
 
             _input.Text = translated;
             UpdatePlaceholder();
@@ -983,7 +1721,7 @@ namespace Qalam
             _status.Text = "Translating\u2026";
             _status.Foreground = Ui.WarnBrush;
             _tashkeelCard.Visibility = Visibility.Collapsed;
-            if (_tashkeelText != null) _tashkeelText.Text = "";
+            ClearTashkeel();
             _grammarCard.Visibility = Visibility.Collapsed;
             if (_lexiconCard != null) _lexiconCard.Visibility = Visibility.Collapsed;
             string target = ResolveTarget(text);
@@ -1023,7 +1761,8 @@ namespace Qalam
                     _status.Text = truncated ? "Translated (first " + _config.MaxChars + " characters)" :
                         (result.Engine == "phrasebook" ? "Translated \u00b7 colloquial meaning" :
                         (result.Engine == "local" ? "Translated \u00b7 slang register preserved on this device" :
-                        (result.Engine == "offline" ? "Translated \u00b7 offline on this device" : "Translated")));
+                        (result.Engine == "local-context" ? "Translated \u00b7 context resolved on this device" :
+                        (result.Engine == "offline" ? "Translated \u00b7 offline on this device" : "Translated"))));
                     _status.Foreground = Ui.Muted;
                     Task<GrammarInfo> grammarTask = IsSingleWord(text) && !string.IsNullOrEmpty(result.Detected)
                         ? _grammar.LookupAsync(text, result.Detected, !offlineMode) : null;
@@ -1088,7 +1827,7 @@ namespace Qalam
             if (_translation != null) _translation.Text = "";
             if (_sourceText != null) _sourceText.Text = "";
             if (_langPair != null) _langPair.Text = "";
-            if (_tashkeelText != null) _tashkeelText.Text = "";
+            ClearTashkeel();
             if (_grammarText != null) _grammarText.Text = "";
             if (_lexiconText != null) _lexiconText.Text = "";
             if (_lexiconCredit != null) _lexiconCredit.Text = "";
@@ -1114,7 +1853,7 @@ namespace Qalam
         {
             ListenControl.ResetAll();
             if (_tashkeelCard != null) _tashkeelCard.Visibility = Visibility.Collapsed;
-            if (_tashkeelText != null) _tashkeelText.Text = "";
+            ClearTashkeel();
             _resultCard.Visibility = Visibility.Visible;
             _contextBadge.Visibility = string.IsNullOrEmpty(result.Context)
                 ? Visibility.Collapsed : Visibility.Visible;
@@ -1123,6 +1862,7 @@ namespace Qalam
                 : "The paragraph around the selection was sent as context:\n\n" + result.Context.Trim();
             if (_lexiconCard != null) _lexiconCard.Visibility = Visibility.Collapsed;
             _sourceText.Text = result.SourceText ?? "";
+            UpdateSourceLineVisibility();
             _langPair.Text = (string.IsNullOrEmpty(result.Detected) ? "?" : result.Detected.ToUpperInvariant())
                 + "  →  " + (result.Target == null ? "?" : result.Target.ToUpperInvariant());
             bool rtl = IsRtl(result.Target);
@@ -1207,6 +1947,12 @@ namespace Qalam
             return hasLetter;
         }
 
+        private async void RefreshTranscription(TranslationResult result)
+        {
+            try { await ShowTranscriptionAsync(result.SourceText ?? "", result, _requestId); }
+            catch (Exception ex) { Logger.Write("main transcription: " + ex.Message); }
+        }
+
         private async Task ShowTranscriptionAsync(string source, TranslationResult result, int request)
         {
             string transcription = null;
@@ -1221,7 +1967,7 @@ namespace Qalam
                 kind = "TASHKEEL";
                 role = "SOURCE";
                 speech = source;
-                speechLang = Pronunciation.TtsLanguage(_config.SpokenLahjah);
+                speechLang = "ar";
             }
             else if (!string.IsNullOrEmpty(result.Translation) && ArabicText.ContainsArabic(result.Translation))
             {
@@ -1252,6 +1998,7 @@ namespace Qalam
             if (string.IsNullOrEmpty(transcription))
             {
                 _tashkeelCard.Visibility = Visibility.Collapsed;
+                ClearTashkeel();
                 return;
             }
 
@@ -1259,31 +2006,162 @@ namespace Qalam
             {
                 string shown = kind == "PINYIN"
                     ? await Task.Run(() => _tashkeel.Pinyin(transcription))
-                    : await Task.Run(() => _tashkeel.Diacritize(transcription, _config.SpokenLahjah));
+                    : await Task.Run(() => _tashkeel.Diacritize(transcription));
                 if (request != _requestId) return;
                 if (string.IsNullOrEmpty(shown))
                 {
                     _tashkeelCard.Visibility = Visibility.Collapsed;
+                    ClearTashkeel();
                     return;
                 }
 
-                bool rightToLeft = kind == "TASHKEEL";
-                _transcriptionKind = kind;
-                _transcriptionSpeech = speech;
-                _transcriptionSpeechLang = speechLang;
-                _tashkeelTitle.Text = kind + "  \u00b7  " + role;
-                _tashkeelText.Text = shown;
-                _tashkeelText.FontSize = rightToLeft ? 20 : 17;
-                _tashkeelText.LineHeight = rightToLeft ? 34 : 28;
-                _tashkeelText.FlowDirection = rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-                _tashkeelText.TextAlignment = rightToLeft ? TextAlignment.Right : TextAlignment.Left;
-                _tashkeelCard.Visibility = Visibility.Visible;
+                // Same worker output the pop-up shows; no separate romanizer.
+                string romanized = null;
+                if (kind == "TASHKEEL")
+                {
+                    try { romanized = await Task.Run(() => _tashkeel.Transliterate(transcription)); }
+                    catch (Exception ex) { Logger.Write("main transliteration: " + ex.Message); }
+                    if (request != _requestId) return;
+                }
+
+                ShowTashkeelCard(kind, role, shown, speech, speechLang, romanized);
             }
             catch (Exception ex)
             {
                 Logger.Write("main transcription: " + ex.Message);
-                if (request == _requestId) _tashkeelCard.Visibility = Visibility.Collapsed;
+                if (request == _requestId)
+                {
+                    _tashkeelCard.Visibility = Visibility.Collapsed;
+                    ClearTashkeel();
+                }
             }
+        }
+
+        // Shared by a fresh analysis and by View in App, which hands over what
+        // the pop-up already rendered.
+        private void ShowTashkeelCard(string kind, string role, string shown,
+                                      string speech, string speechLang, string romanized)
+        {
+            string cardKind = string.IsNullOrEmpty(kind) ? "TASHKEEL" : kind;
+            bool rightToLeft = cardKind == "TASHKEEL";
+            _transcriptionKind = cardKind;
+            _transcriptionSpeech = speech ?? "";
+            _transcriptionSpeechLang = string.IsNullOrEmpty(speechLang) ? "ar" : speechLang;
+
+            // The source line is already in the text box, so write the tashkeel
+            // there. A card would only repeat the same sentence.
+            bool inPlace = rightToLeft &&
+                string.Equals(role, "SOURCE", StringComparison.OrdinalIgnoreCase) &&
+                _input != null && !string.IsNullOrEmpty(shown) &&
+                string.Equals((_input.Text ?? "").Trim(), (speech ?? "").Trim(), StringComparison.Ordinal);
+            if (inPlace)
+            {
+                string original = _input.Text ?? "";
+                if (!string.Equals(original, shown, StringComparison.Ordinal))
+                {
+                    // Replace the selection, not Text: this keeps Ctrl + Z.
+                    _input.SelectAll();
+                    _input.SelectedText = shown;
+                    _input.CaretIndex = _input.Text.Length;
+                }
+                ClearTashkeel();
+                _tashkeelCard.Visibility = Visibility.Collapsed;
+                // Keep the unvocalized text so the row's button can put it
+                // back without depending on the undo stack.
+                _originalInputText = string.Equals(original, shown, StringComparison.Ordinal)
+                    ? "" : original;
+                _sourceText.Text = shown;
+                UpdateSourceLineVisibility();
+                _sourceSpeechText = shown;
+                if (string.IsNullOrEmpty(_sourceSpeechLang)) _sourceSpeechLang = "ar";
+                ShowInlineTransliteration(romanized);
+                return;
+            }
+
+            HideInlineTransliteration();
+            _tashkeelTitle.Text = string.IsNullOrEmpty(role)
+                ? cardKind
+                : cardKind + "  \u00b7  " + role.ToUpperInvariant();
+            _tashkeelText.Text = shown;
+            _tashkeelText.FontSize = rightToLeft ? 20 : 17;
+            _tashkeelText.LineHeight = rightToLeft ? 34 : 28;
+            _tashkeelText.FlowDirection = rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            _tashkeelText.TextAlignment = rightToLeft ? TextAlignment.Right : TextAlignment.Left;
+            _tashkeelRoman.Text = romanized ?? "";
+            _tashkeelRoman.Visibility = string.IsNullOrEmpty(romanized)
+                ? Visibility.Collapsed : Visibility.Visible;
+            _tashkeelCard.Visibility = Visibility.Visible;
+        }
+
+        private void ClearTashkeel()
+        {
+            if (_tashkeelText != null) _tashkeelText.Text = "";
+            if (_tashkeelRoman != null)
+            {
+                _tashkeelRoman.Text = "";
+                _tashkeelRoman.Visibility = Visibility.Collapsed;
+            }
+            HideInlineTransliteration();
+        }
+
+        private void ShowInlineTransliteration(string romanized)
+        {
+            if (_inlineTransliteration == null) return;
+            _inputRoman.Text = romanized ?? "";
+            _inlineTransliteration.Visibility =
+                !string.IsNullOrEmpty(romanized) || !string.IsNullOrEmpty(_originalInputText)
+                ? Visibility.Visible : Visibility.Collapsed;
+            UpdateRestoreVisibility();
+        }
+
+        private void HideInlineTransliteration()
+        {
+            _originalInputText = "";
+            if (_restoreOriginalButton != null)
+                _restoreOriginalButton.Visibility = Visibility.Collapsed;
+            if (_inlineTransliteration == null) return;
+            _inputRoman.Text = "";
+            _inlineTransliteration.Visibility = Visibility.Collapsed;
+        }
+
+        private void UpdateRestoreVisibility()
+        {
+            if (_restoreOriginalButton == null) return;
+            bool canRestore = _input != null && !string.IsNullOrEmpty(_originalInputText) &&
+                !string.Equals(_input.Text ?? "", _originalInputText, StringComparison.Ordinal);
+            _restoreOriginalButton.Visibility = canRestore
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // Put back the text from before the in-place tashkeel. Like the
+        // vocalization itself, this keeps the undo stack intact.
+        private void RestoreOriginalText()
+        {
+            if (_input == null || string.IsNullOrEmpty(_originalInputText)) return;
+            string original = _originalInputText;
+            string roman = _inputRoman == null ? "" : _inputRoman.Text;
+            _originalInputText = "";
+            if (!string.Equals(_input.Text ?? "", original, StringComparison.Ordinal))
+            {
+                _input.SelectAll();
+                _input.SelectedText = original;
+                _input.CaretIndex = _input.Text.Length;
+            }
+            // The text change hides the row; keep the romanization and drop
+            // only the restore control.
+            ShowInlineTransliteration(roman);
+        }
+
+        // The result card shows the source only when the text box does not
+        // already hold it. The same sentence must not appear twice.
+        private void UpdateSourceLineVisibility()
+        {
+            if (_sourceText == null || _input == null) return;
+            string source = (_sourceText.Text ?? "").Trim();
+            string typed = (_input.Text ?? "").Trim();
+            _sourceText.Visibility = source.Length > 0 &&
+                string.Equals(source, typed, StringComparison.Ordinal)
+                ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void StudyCurrent()
