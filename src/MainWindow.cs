@@ -28,6 +28,7 @@ namespace Qalam
         private readonly TextBox _input;
         private readonly TextBlock _placeholder;
         private readonly TextBlock _status;
+        private readonly Grid _sourceRow;
         private readonly TextBlock _sourceText;
         private readonly TextBlock _translation;
         private readonly TextBlock _langPair;
@@ -522,10 +523,10 @@ namespace Qalam
 
             resultStack.Children.Add(translationRow);
 
-            Grid sourceRow = new Grid();
-            sourceRow.Margin = new Thickness(0, 13, 0, 0);
-            sourceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            sourceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _sourceRow = new Grid();
+            _sourceRow.Margin = new Thickness(0, 13, 0, 0);
+            _sourceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _sourceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             _sourceText = Ui.Label("", 11, Ui.Faint, FontWeights.Normal);
             _sourceText.TextWrapping = TextWrapping.Wrap;
@@ -533,7 +534,7 @@ namespace Qalam
             _sourceText.ClipToBounds = true;
             _sourceText.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(_sourceText, 0);
-            sourceRow.Children.Add(_sourceText);
+            _sourceRow.Children.Add(_sourceText);
 
             _sourceListenButton = Ui.SmallOutlineButton("Listen", delegate { });
             new ListenControl(_sourceListenButton, delegate { return _sourceSpeechText; }, delegate { return _sourceSpeechLang; });
@@ -541,9 +542,9 @@ namespace Qalam
             _sourceListenButton.VerticalAlignment = VerticalAlignment.Top;
             _sourceListenButton.IsEnabled = false;
             Grid.SetColumn(_sourceListenButton, 1);
-            sourceRow.Children.Add(_sourceListenButton);
+            _sourceRow.Children.Add(_sourceListenButton);
 
-            resultStack.Children.Add(sourceRow);
+            resultStack.Children.Add(_sourceRow);
 
             _resultCard.Child = resultStack;
             stack.Children.Add(_resultCard);
@@ -2159,9 +2160,13 @@ namespace Qalam
             if (_sourceText == null || _input == null) return;
             string source = (_sourceText.Text ?? "").Trim();
             string typed = (_input.Text ?? "").Trim();
-            _sourceText.Visibility = source.Length > 0 &&
-                string.Equals(source, typed, StringComparison.Ordinal)
-                ? Visibility.Collapsed : Visibility.Visible;
+            // The source text and its Listen button share one row, so hide the
+            // row as a whole. A match must not leave a lone button behind.
+            Visibility visibility = source.Length > 0 &&
+                !string.Equals(source, typed, StringComparison.Ordinal)
+                ? Visibility.Visible : Visibility.Collapsed;
+            _sourceText.Visibility = visibility;
+            if (_sourceRow != null) _sourceRow.Visibility = visibility;
         }
 
         private void StudyCurrent()

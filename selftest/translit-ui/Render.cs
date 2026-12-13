@@ -182,6 +182,8 @@ internal static class RenderAudit
             BindingFlags.Instance | BindingFlags.NonPublic).GetValue(main);
         TextBlock sourceLine = (TextBlock)mainType.GetField("_sourceText",
             BindingFlags.Instance | BindingFlags.NonPublic).GetValue(main);
+        Grid sourceRow = (Grid)mainType.GetField("_sourceRow",
+            BindingFlags.Instance | BindingFlags.NonPublic).GetValue(main);
         Button restore = (Button)mainType.GetField("_restoreOriginalButton",
             BindingFlags.Instance | BindingFlags.NonPublic).GetValue(main);
 
@@ -201,12 +203,14 @@ internal static class RenderAudit
         log.WriteLine("main_transliteration_text=" + inputRoman.Text);
         log.WriteLine("main_source_text=" + sourceLine.Text);
         log.WriteLine("main_source_text_visibility=" + sourceLine.Visibility);
+        log.WriteLine("main_source_row_visibility=" + sourceRow.Visibility);
         log.WriteLine("main_restore_visibility=" + restore.Visibility);
         log.WriteLine("main_png=" + png);
         if (card.Visibility != Visibility.Collapsed || input.Text != spoken ||
             inline.Visibility != Visibility.Visible || inputRoman.Text != Expected ||
             roman.Visibility != Visibility.Collapsed ||
             sourceLine.Visibility != Visibility.Collapsed ||
+            sourceRow.Visibility != Visibility.Collapsed ||
             restore.Visibility != Visibility.Visible)
             failures++;
 
