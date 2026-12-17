@@ -7,6 +7,13 @@ build/
 .launch-check/
 .tools/
 
+# Local signing configuration and private keys
+.signing.json
+.signing/
+*.pfx
+*.p12
+*.pvk
+
 # Multi-GB corpora and downloads (regenerable, kept out of git)
 downloads/
 concordance/

@@ -32,10 +32,32 @@ was used. The local model resolves pronouns and keeps terminology consistent wit
 passage, and a fragment too short to identify borrows its source language from it: a
 bare kanji inside a Japanese passage is no longer sent as Chinese. Google and MyMemory
 still translate the fragment itself, so the passage guides language choice rather than
-the engine. The local output cleaner now removes wrappers such as “Here is the English
+the engine. When the online answer drops a preposition the source carries, Qalam asks
+the local model for a context-aware reading and keeps it only if it restores the
+preposition: سأكون في الشحن now becomes “I will be in shipping” instead of “I'll
+be shipping,” with the passage supplying the shipping-department reading whenever
+one is available. The local output cleaner now removes wrappers such as “Here is the English
 translation of the source text,” so a valid local answer is no longer discarded as
 unusable. Local requests now send an explicit context window sized to the selection
 and its passage; this keeps larger models inside the memory a smaller machine has.
+
+Arabic romanization now follows the writer's own tashkeel. A tanween fath no longer
+doubles its alif (عَمَلًا reads 'amalan), a word-final ʿayn keeps its vowel (مَعَ reads
+ma'a), a mid-word hamza is the glottal stop (سَأَكُونُ reads sa'akoonu, الْقُرْآن
+reads al-Qur'aan), and a bare word-initial hamza keeps its carrier's default vowel
+(أيضًا reads ayḍan). Words the writer already vocalized are no longer replaced by the
+canned Mishkal repairs, so إِنَّ keeps its shadda and reads Inna. Tashkeel and
+romanization are now Fuṣḥā-only: the Lahjāt pronunciation register, its tray menu,
+the `SpokenLahjah` setting, and the worker's dialect tables are removed. Text pasted
+with its tanween space missing
+(أيضًاسَأَكُونُ) is split back into words before it is read. The Tashkīl card applies
+the same rule: a word the writer vocalized keeps its own marks instead of being
+re-guessed, while a word carrying only tanween (عملًا, مساعدًا) is still vocalized,
+so a fully vocalized line now comes back unchanged. An accuracy pass over common Fuṣḥā sentences also repairs Mishkal's wrong verb choice (سَأَكُونُ, سَيَكُونُ, يَلْعَبُونَ, أَعْمَلُ), the shadda in السَّلَام and الصَّلَاة, and the case of set formulas (إِنَّ اللَّهَ غَفُورٌ رَحِيمٌ, لَا إِلَهَ إِلَّا اللَّهُ, مُحَمَّدٌ رَسُولُ اللَّهِ, السَّلَامُ عَلَيْكُمُ).
+
+A prefixed word now reaches its repair without keeping the stem's hamza in the prefix (`وإن` no longer comes out as `وإِإِنْ`), and a misplaced article kasra moves onto the hamzat wasl alif (`الِاجْتِهَادِ` becomes `الاِجْتِهَادِ`). The Tashkeel worker also repairs `أُصُولِهِ`, `قُلْ`, `دُونَ`, and the case endings in `السلوك على طريقة أصوله في استنباط الأحكام، وإن شئت قل السلوك في طريق الاجتهاد مسلكه دون مسلك غيره`. The worker now stops after five minutes without use, releasing its memory, and starts again on the next tashkeel request. The README now notes that scanned PDFs are translated through the Windows OCR engine, lists the 10,000-character `MaxChars` default, and no longer repeats a Tashkeel example the worker already repairs.
+
+The main window now remembers its maximized state across minimize and tray restore instead of shrinking to a normal window, and it only raises its z-order when normal activation fails, so restores no longer flash above other windows. The build now signs `Qalam.exe` and the setup through `signing.ps1` when a code-signing certificate is configured, and the release script refuses to publish unless both files carry a valid timestamped signature. `.gitignore` now excludes local signing configuration and key files.
 
 ## 1.0.0 — 2026-11-03
 

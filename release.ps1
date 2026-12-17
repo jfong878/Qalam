@@ -17,6 +17,7 @@ $assemblyPath = Join-Path $root 'src\AssemblyInfo.cs'
 $buildScript = Join-Path $root 'build-installer.ps1'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $root 'release-text.ps1')
+. (Join-Path $root 'signing.ps1')
 
 if ($BuildOnly -and $PublishOnly) {
     throw 'Choose either -BuildOnly or -PublishOnly, not both.'
@@ -137,6 +138,10 @@ function Assert-BuildArtifacts {
 }
 
 if (-not $PublishOnly) {
+    $signingCheck = Get-QalamSigningCertificate -Root $root
+    if ($null -eq $signingCheck -and -not $BuildOnly) {
+        throw 'Publishing requires a code-signing certificate. Set QALAM_SIGN_THUMBPRINT or QALAM_SIGN_PFX (see README: Code signing), or use -BuildOnly to prepare unsigned artifacts.'
+    }
     Write-Step ('Preparing Qalam ' + $Version)
     $assembly = [IO.File]::ReadAllText($assemblyPath, [Text.Encoding]::UTF8)
     $match = [regex]::Match($assembly, '\[assembly:\s*AssemblyVersion\("([^"]+)"\)\]')
@@ -184,6 +189,11 @@ else {
 }
 
 $verified = Assert-BuildArtifacts
+if (-not $BuildOnly) {
+    $setupSignature = Assert-QalamSignedFile -Path $setupPath -Label 'The setup' -RequireTimestamp
+    $exeSignature = Assert-QalamSignedFile -Path $exePath -Label 'Qalam.exe' -RequireTimestamp
+    Write-Step ('Verified code signature: ' + $setupSignature.SignerCertificate.Subject + ' (' + $exeSignature.SignerCertificate.Thumbprint + ')')
+}
 Write-Step ('Verified setup: ' + $verified.Size + ' bytes, SHA-256 ' + $verified.Sha256)
 
 # This is a release gate, not a post-release check. It runs against the exact

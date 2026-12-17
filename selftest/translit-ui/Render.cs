@@ -18,7 +18,7 @@ internal static class RenderAudit
     private const string Pasted =
         "وجدت عملًا مع فريديكس أيضًاسأكون مساعدًا في الشحن خلال الشتاء";
     private const string Expected =
-        "Wajadat 'amalan ma'a fraydaykas ay\u1E0Dan sa'ukawwinu musaa'idan " +
+        "Wajadat 'amalan ma'a fraydaykas ay\u1E0Dan sa'akoonu musaa'idan " +
         "feesh-Sha\u1E25ni khilaal ash-Shitaa'";
 
     [STAThread]
@@ -224,6 +224,77 @@ internal static class RenderAudit
         log.WriteLine("main_restored_transliteration_visibility=" + inline.Visibility);
         if (input.Text != Spaced || restore.Visibility != Visibility.Collapsed ||
             inline.Visibility != Visibility.Visible)
+            failures++;
+
+        // A long input is truncated before translation, so the result source is
+        // only a prefix of the box; the duplicate row must still hide.
+        input.Text = Spaced + " extra";
+        sourceLine.Text = Spaced;
+        mainType.GetMethod("UpdateSourceLineVisibility",
+            BindingFlags.Instance | BindingFlags.NonPublic).Invoke(main, null);
+        DoEvents();
+        log.WriteLine("main_truncated_source_row=" + sourceRow.Visibility);
+        if (sourceRow.Visibility != Visibility.Collapsed)
+            failures++;
+
+        // A worker source that does not match the TEXT box must fall back to
+        // the separate Tashkeel card instead of writing into the input.
+        const string otherSource = "أريد أن أتعلم اللغة العربية";
+        object otherResult = Activator.CreateInstance(resultType, true);
+        Set(resultType, otherResult, "SourceText", Spaced);
+        Set(resultType, otherResult, "Translation",
+            "I also found work with Freelancers as an assistant in shipping during the winter.");
+        Set(resultType, otherResult, "Detected", "ar");
+        Set(resultType, otherResult, "Target", "en");
+        Set(resultType, otherResult, "MaxChars", 600);
+
+        string otherSpoken = (string)client.GetType()
+            .GetMethod("Diacritize", new[] { typeof(string) })
+            .Invoke(client, new object[] { otherSource });
+        string otherRoman = (string)client.GetType()
+            .GetMethod("Transliterate", new[] { typeof(string) })
+            .Invoke(client, new object[] { otherSource });
+        object otherNote = Activator.CreateInstance(noteType, true);
+        Set(noteType, otherNote, "Kind", "TASHKEEL");
+        Set(noteType, otherNote, "Role", "source");
+        Set(noteType, otherNote, "Text", otherSpoken);
+        Set(noteType, otherNote, "Transliteration", otherRoman);
+        Set(noteType, otherNote, "Speech", otherSource);
+        Set(noteType, otherNote, "SpeechLang", "ar");
+
+        Window fallback = (Window)Activator.CreateInstance(mainType,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, new object[] { config, translator, client, grammar, null, null }, null);
+        mainType.GetMethod("ShowFromPopup").Invoke(fallback, new object[] { otherResult, otherNote });
+        DoEvents();
+
+        BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        Border fallbackCard = (Border)mainType.GetField("_tashkeelCard", hidden).GetValue(fallback);
+        TextBlock fallbackText = (TextBlock)mainType.GetField("_tashkeelText", hidden).GetValue(fallback);
+        TextBlock fallbackRoman = (TextBlock)mainType.GetField("_tashkeelRoman", hidden).GetValue(fallback);
+        StackPanel fallbackInline = (StackPanel)mainType.GetField("_inlineTransliteration", hidden).GetValue(fallback);
+        TextBox fallbackInput = (TextBox)mainType.GetField("_input", hidden).GetValue(fallback);
+        Grid fallbackSourceRow = (Grid)mainType.GetField("_sourceRow", hidden).GetValue(fallback);
+
+        string fallbackPng = Path.Combine(Path.GetDirectoryName(png), "main-card-fallback.png");
+        Render(fallback, fallbackPng, 760);
+
+        log.WriteLine("fallback_source=" + otherSource);
+        log.WriteLine("fallback_card=" + fallbackCard.Visibility);
+        log.WriteLine("fallback_text=" + fallbackText.Text);
+        log.WriteLine("fallback_roman=" + fallbackRoman.Text);
+        log.WriteLine("fallback_roman_visibility=" + fallbackRoman.Visibility);
+        log.WriteLine("fallback_inline=" + fallbackInline.Visibility);
+        log.WriteLine("fallback_source_row=" + fallbackSourceRow.Visibility);
+        log.WriteLine("fallback_input=" + fallbackInput.Text);
+        log.WriteLine("fallback_png=" + fallbackPng);
+        if (fallbackCard.Visibility != Visibility.Visible ||
+            fallbackText.Text != otherSpoken ||
+            fallbackRoman.Text != otherRoman ||
+            fallbackRoman.Visibility != Visibility.Visible ||
+            fallbackInline.Visibility != Visibility.Collapsed ||
+            fallbackSourceRow.Visibility != Visibility.Collapsed ||
+            fallbackInput.Text != Spaced)
             failures++;
     }
 

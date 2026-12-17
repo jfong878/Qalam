@@ -3,12 +3,17 @@ param(
     [string]$Version = "1.0.0",
     [string]$Notes = "",
     [string]$NotesFile = "",
+    [string]$CertificateThumbprint = "",
+    [string]$PfxPath = "",
+    [string]$PfxPassword = "",
+    [string]$TimestampUrl = "",
     [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $root 'release-text.ps1')
+. (Join-Path $root 'signing.ps1')
 $dist = Join-Path $root 'dist'
 $stage = Join-Path $dist 'package-stage'
 $package = Join-Path $dist 'Qalam-Windows.zip'
@@ -31,6 +36,16 @@ if (-not (Test-Path -LiteralPath (Join-Path $dist 'Qalam.exe'))) {
     throw "Build output missing: $(Join-Path $dist 'Qalam.exe')"
 }
 
+$exeSource = Join-Path $dist 'Qalam.exe'
+$signing = Get-QalamSigningCertificate -Root $root -Thumbprint $CertificateThumbprint `
+    -PfxPath $PfxPath -PfxPassword $PfxPassword -TimestampUrl $TimestampUrl
+if ($null -ne $signing) {
+    Invoke-QalamSignFile -Path $exeSource -Certificate $signing.Certificate -TimestampUrl $signing.TimestampUrl | Out-Null
+    Write-Host ("Signed Qalam.exe with " + $signing.Subject + " (" + $signing.Thumbprint + ")")
+} else {
+    Write-Host 'No code-signing certificate configured; building an unsigned setup.'
+}
+
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'dist') | Out-Null
@@ -41,7 +56,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage 'data') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'data\lexicon') | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'concordance') | Out-Null
 
-Copy-Item -LiteralPath (Join-Path $dist 'Qalam.exe') -Destination (Join-Path $stage 'dist\Qalam.exe') -Force
+Copy-Item -LiteralPath $exeSource -Destination (Join-Path $stage 'dist\Qalam.exe') -Force
 Copy-Item -LiteralPath (Join-Path $root 'tashkeel\tashkeel_server.py') -Destination (Join-Path $stage 'tashkeel\tashkeel_server.py') -Force
 Copy-Item -LiteralPath (Join-Path $root 'tashkeel\requirements.txt') -Destination (Join-Path $stage 'tashkeel\requirements.txt') -Force
 Copy-Item -LiteralPath (Join-Path $root 'documents\pdf_translate.py') -Destination (Join-Path $stage 'documents\pdf_translate.py') -Force
@@ -116,6 +131,11 @@ if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force }
 & $nsis /V2 "/DVERSION=$Version" "/DPACKAGE_ZIP=$package" "/DBOOTSTRAP=$bootstrap" "/DOUTPUT=$out" "/DICON=$icon" $nsi
 if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
 if (-not (Test-Path -LiteralPath $out)) { throw 'Setup executable was not created.' }
+
+if ($null -ne $signing) {
+    Invoke-QalamSignFile -Path $out -Certificate $signing.Certificate -TimestampUrl $signing.TimestampUrl | Out-Null
+    Write-Host ("Signed " + (Split-Path -Leaf $out) + " with " + $signing.Subject + " (" + $signing.Thumbprint + ")")
+}
 
 $file = Get-Item -LiteralPath $out
 $bytes = [IO.File]::ReadAllBytes($out)

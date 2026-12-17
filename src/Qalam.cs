@@ -81,6 +81,9 @@ namespace Qalam
             if (args.Any(a => string.Equals(a, "--tashkeeltest", StringComparison.OrdinalIgnoreCase)))
                 return TashkeelSelfTest.Run(args);
 
+            if (args.Any(a => string.Equals(a, "--windowtest", StringComparison.OrdinalIgnoreCase)))
+                return MainWindowSelfTest.Run(args);
+
             if (args.Any(a => string.Equals(a, "--charactertest", StringComparison.OrdinalIgnoreCase)))
             {
                 string output = Path.Combine(Paths.AppDir, "charactertest.txt");
@@ -298,9 +301,15 @@ namespace Qalam
         // offline = local Ollama only. Kept as a string so older config files
         // deserialize without a custom converter.
         public string TranslationMode { get; set; }
-        // fusha keeps Mishkal's case endings; any lahja code makes the worker use
-        // the dialect form and drop ʾiʿrāb for tashkeel and for speech.
-        public string SpokenLahjah { get; set; }
+        // Culture name of the Windows recognizer the user picked for dictation,
+        // e.g. "en-US". Empty means "choose from the current target language".
+        // Stored by name because that is what the picker shows, so the choice
+        // survives reinstalling the same language.
+        public string DictationRecognizer { get; set; }
+        // Language the bundled Whisper model listens for: "ar" or "ur".
+        // Empty means no explicit pick yet; Arabic is the default, except a
+        // Persian target keeps the measured-accuracy guard.
+        public string WhisperLanguage { get; set; }
         public string Theme { get; set; }
         public string[] ExcludedProcesses { get; set; }
 
@@ -316,14 +325,14 @@ namespace Qalam
             MobileEnabled = false;
             MobilePort = 8787;
             MobileToken = "";
+            DictationRecognizer = "";
+            WhisperLanguage = "";
             UpdateUrl = DefaultUpdateUrl;
             AutoUpdate = true;
             LocalModelEnabled = true;
             LocalModelEndpoint = "http://127.0.0.1:11434";
             LocalModelName = "";
             TranslationMode = "auto";
-            SpokenLahjah = Pronunciation.Fusha;
-            Pronunciation.Current = SpokenLahjah;
             Theme = ThemeManager.SystemTheme;
             ExcludedProcesses = new string[] { "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "enpass" };
         }
@@ -335,8 +344,6 @@ namespace Qalam
                 if (File.Exists(Paths.ConfigFile))
                 {
                     string json = File.ReadAllText(Paths.ConfigFile, Encoding.UTF8);
-                    // Older files spell the key without the final h.
-                    json = json.Replace("\"SpokenLahja\"", "\"SpokenLahjah\"");
                     Config cfg = new JavaScriptSerializer().Deserialize<Config>(json);
                     if (cfg != null)
                     {
@@ -351,6 +358,8 @@ namespace Qalam
                         if (cfg.SyncFolder == null) cfg.SyncFolder = "";
                         if (cfg.MobilePort < 1024 || cfg.MobilePort > 65535) cfg.MobilePort = 8787;
                         if (cfg.MobileToken == null) cfg.MobileToken = "";
+                        if (cfg.DictationRecognizer == null) cfg.DictationRecognizer = "";
+                        if (cfg.WhisperLanguage == null) cfg.WhisperLanguage = "";
                         bool addUpdateUrl = json.IndexOf("\"UpdateUrl\"", StringComparison.OrdinalIgnoreCase) < 0;
                         if (addUpdateUrl) cfg.UpdateUrl = DefaultUpdateUrl;
                         else if (cfg.UpdateUrl == null) cfg.UpdateUrl = DefaultUpdateUrl;
@@ -371,15 +380,12 @@ namespace Qalam
                         if (string.IsNullOrEmpty(cfg.LocalModelEndpoint))
                             cfg.LocalModelEndpoint = "http://127.0.0.1:11434";
                         if (cfg.LocalModelName == null) cfg.LocalModelName = "";
-                        bool addSpokenLahjah = json.IndexOf("\"SpokenLahjah\"", StringComparison.OrdinalIgnoreCase) < 0;
                         bool addTranslationMode = json.IndexOf("\"TranslationMode\"", StringComparison.OrdinalIgnoreCase) < 0;
                         bool addTheme = json.IndexOf("\"Theme\"", StringComparison.OrdinalIgnoreCase) < 0;
                         cfg.TranslationMode = TranslationService.NormalizeMode(cfg.TranslationMode);
-                        cfg.SpokenLahjah = Pronunciation.Normalize(cfg.SpokenLahjah);
-                        Pronunciation.Current = cfg.SpokenLahjah;
                         cfg.Theme = ThemeManager.Normalize(cfg.Theme);
                         Paths.SyncFolder = cfg.SyncFolder;
-                        if (addSpokenLahjah || addTranslationMode || addTheme || addUpdateUrl || addAutoUpdate) cfg.Save();
+                        if (addTranslationMode || addTheme || addUpdateUrl || addAutoUpdate) cfg.Save();
                         return cfg;
                     }
                 }
@@ -1028,9 +1034,10 @@ namespace Qalam
             string onlineSource = ArabicText.ContainsArabic(text) ? "ar" : detected;
             if (string.IsNullOrEmpty(onlineSource)) onlineSource = "auto";
             Exception last = null;
+            TranslationOutcome onlineOutcome = null;
             try
             {
-                return await TranslateSingleOnceAsync(text, onlineSource, target).ConfigureAwait(false);
+                onlineOutcome = await TranslateSingleOnceAsync(text, onlineSource, target).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -1038,14 +1045,17 @@ namespace Qalam
                 Logger.Write("translate first: " + ex.Message);
             }
 
-            try
+            if (onlineOutcome == null)
             {
-                return await TranslateDictionaryAsync(text, onlineSource, target).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                last = ex;
-                Logger.Write("translate second: " + ex.Message);
+                try
+                {
+                    onlineOutcome = await TranslateDictionaryAsync(text, onlineSource, target).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                    Logger.Write("translate second: " + ex.Message);
+                }
             }
 
             string source = detected;
@@ -1053,11 +1063,12 @@ namespace Qalam
                 source = onlineSource;
             if (string.IsNullOrEmpty(source) || string.Equals(source, "auto", StringComparison.OrdinalIgnoreCase))
                 source = ArabicText.ContainsArabic(text) ? "ar" : "en";
-            if (text.Length <= 450 && !string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+            if (onlineOutcome == null && text.Length <= 450 &&
+                !string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    return await TranslateMemoryAsync(text, source, target).ConfigureAwait(false);
+                    onlineOutcome = await TranslateMemoryAsync(text, source, target).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -1065,6 +1076,10 @@ namespace Qalam
                     Logger.Write("translate memory: " + ex.Message);
                 }
             }
+
+            if (onlineOutcome != null)
+                return await RepairPrepositionAsync(text, source, target, passage, onlineOutcome)
+                    .ConfigureAwait(false);
 
             // Last resort for normal prose when every online endpoint is down.
             // Online mode deliberately skips this so a comparison run measures
@@ -1084,6 +1099,51 @@ namespace Qalam
             }
 
             throw new InvalidOperationException("All translation endpoints failed. " + (last != null ? last.Message : ""), last);
+        }
+
+        // A public engine sees only the fragment, so a preposition can vanish
+        // when the phrase is read as a progressive: "سأكون في الشحن" becomes
+        // "I'll be shipping" even inside a passage about a shipping department.
+        // When the online answer has lost a preposition the source carries, ask
+        // the local model for a context-aware reading. With a passage the whole
+        // fragment is eligible; without one, only a short sentence the engine
+        // turned into a progressive, the shape of this mistranslation. Keep the
+        // local answer only when it restores the preposition and stays a
+        // translation of comparable length, so a weak local answer cannot
+        // replace a good online one.
+        private async Task<TranslationOutcome> RepairPrepositionAsync(string text, string source,
+            string target, string passage, TranslationOutcome online)
+        {
+            if (_mode == "online") return online;
+            if (text.Length > 240) return online;
+            if (!string.Equals(target, "en", StringComparison.OrdinalIgnoreCase)) return online;
+            if (string.IsNullOrEmpty(passage) &&
+                (text.Length > 80 || !TranslationContext.LooksProgressive(online.Text))) return online;
+            if (!TranslationContext.PrepositionDropped(text, online.Text)) return online;
+
+            try
+            {
+                TranslationOutcome local = await _local
+                    .TranslateGeneralAsync(text, source, target, passage).ConfigureAwait(false);
+                if (local == null || string.IsNullOrEmpty(local.Text)) return online;
+                if (!TranslationContext.RestoresPreposition(local.Text)) return online;
+                if (!ComparableLength(online.Text, local.Text)) return online;
+                local.Engine = "local-context";
+                Logger.Write("translate context repair " + source + "->" + target);
+                return local;
+            }
+            catch (Exception ex)
+            {
+                Logger.Write("translate context repair: " + ex.Message);
+                return online;
+            }
+        }
+
+        private static bool ComparableLength(string online, string local)
+        {
+            int a = Math.Max(1, online.Length);
+            int b = Math.Max(1, local.Length);
+            return b >= a * 0.55 && b <= a * 1.75;
         }
 
         private async Task<TranslationOutcome> TranslateSingleOnceAsync(string text, string source, string target)
@@ -1718,10 +1778,6 @@ namespace Qalam
         private static readonly HttpClient Http = CreateClient();
         private static MediaPlayer _player;
 
-        // Set once at startup so speech can ask the offline worker for the
-        // dialect reading without the popup holding a config or a client.
-        public static Func<string, string, string> Vocalizer;
-
         private static readonly string AudioCache = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Qalam", "audio-cache");
         private static readonly Dictionary<string, Task<string>> ChunkTasks =
@@ -1838,10 +1894,7 @@ namespace Qalam
             _speed = rate;
             try { if (_player != null) _player.Stop(); } catch { }
 
-            // Dialect vocalization is a synchronous worker round trip. Keep it
-            // off the UI thread so the button and window stay responsive while
-            // the first audio chunk is prepared.
-            string spoken = await Task.Run(delegate { return PrepareSpoken(text, language); });
+            string spoken = text;
             if (generation != _generation || !_playRequested) return;
             if (string.IsNullOrWhiteSpace(spoken)) return;
             List<string> chunks = Chunk(spoken, 180, 6000);
@@ -1932,19 +1985,13 @@ namespace Qalam
             language = SpeechLanguage.Normalize(language) ?? language;
             if (!_finished) return;
 
-            // A dialect request competes with the visible Tashkeel card for the
-            // same worker. Let that card finish first; the Listen click still
-            // works, just without the speculative open.
-            if (Pronunciation.IsArabic(language) &&
-                Pronunciation.NeedsDialectVocalization(Pronunciation.Current)) return;
-
             int prepare = ++_prepareId;
             string key = CacheKey(text, language);
             Task.Run(async delegate
             {
                 try
                 {
-                    string spoken = PrepareSpoken(text, language);
+                    string spoken = text;
                     if (prepare != _prepareId || string.IsNullOrWhiteSpace(spoken)) return;
                     List<string> chunks = Chunk(spoken, 180, 6000);
                     if (chunks.Count == 0) return;
@@ -2020,7 +2067,7 @@ namespace Qalam
                 if (same)
                 {
                     generation = _generation;
-                    spoken = await Task.Run(delegate { return PrepareSpoken(text, language); });
+                    spoken = text;
                     if (seekId != _seekId || generation != _generation) return;
                     chunks = _chunks;
                     key = _chunkKey;
@@ -2038,7 +2085,7 @@ namespace Qalam
                     _activeLanguage = language;
                     try { if (_player != null) _player.Stop(); } catch { }
 
-                    spoken = await Task.Run(delegate { return PrepareSpoken(text, language); });
+                    spoken = text;
                     if (seekId != _seekId || generation != _generation) return;
                     chunks = Chunk(spoken, 180, 6000);
                     if (chunks.Count == 0) return;
@@ -2245,7 +2292,7 @@ namespace Qalam
 
         private static string CacheKey(string text, string language)
         {
-            string material = (language ?? "") + "\n" + Pronunciation.Current + "\n" + (text ?? "");
+            string material = (language ?? "") + "\n" + (text ?? "");
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
             {
                 byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(material));
@@ -2294,20 +2341,6 @@ namespace Qalam
             return await Http.GetByteArrayAsync(backup).ConfigureAwait(false);
         }
 
-        // Fuṣḥā speaks the text as written. A lahja register first asks the
-        // offline worker for the dialect vocalization, which is what makes the
-        // reader drop case endings and use the spoken vowels.
-        private static string PrepareSpoken(string text, string language)
-        {
-            if (Vocalizer == null) return text;
-            if (!Pronunciation.IsArabic(language)) return text;
-            if (!Pronunciation.NeedsDialectVocalization(Pronunciation.Current)) return text;
-            foreach (char c in text)
-                if (ArabicText.IsMark(c)) return text;
-            try { return Vocalizer(text, Pronunciation.Current); }
-            catch (Exception ex) { Logger.Write("tts lahja: " + ex.Message); return text; }
-        }
-
         private static HttpClient CreateClient()
         {
             HttpClient client = new HttpClient();
@@ -2334,9 +2367,30 @@ namespace Qalam
         private StreamReader _stdout;
         private int _nextId;
         private int _restarts;
+        private DateTime _lastUsed = DateTime.MinValue;
+        private readonly TimeSpan _idleLimit;
+        private const int ResponseTimeoutMs = 20000;
+        // A cold worker imports Mishkal and its lexicon before it answers. A
+        // restart after sleep can take longer than a warm request, so give the
+        // first answer from a new process its own budget.
+        private const int StartupTimeoutMs = 60000;
+        private const int IdlePingTimeoutMs = 3000;
+        private static readonly TimeSpan DefaultIdleLimit = TimeSpan.FromSeconds(60);
+        // Keep the warm worker for quick follow-up lookups, then stop it so an
+        // idle Qalam does not keep Mishkal's roughly 80-130 MB resident.
+        private static readonly TimeSpan DefaultIdleShutdown = TimeSpan.FromMinutes(5);
+        private readonly TimeSpan _idleShutdown;
+        private Timer _idleTimer;
 
         public string PythonPath { get { return _python; } }
         internal int Restarts { get { return _restarts; } }
+        internal bool WorkerAlive
+        {
+            get
+            {
+                lock (_gate) { return _process != null && !_process.HasExited; }
+            }
+        }
 
         public TashkeelClient(Config config)
             : this(Paths.ResolvePython(config.PythonPath), Paths.ScriptPath)
@@ -2346,76 +2400,107 @@ namespace Qalam
         // The explicit paths keep protocol recovery testable without touching
         // the installed worker or its virtual environment.
         internal TashkeelClient(string python, string script)
+            : this(python, script, DefaultIdleLimit, DefaultIdleShutdown)
+        {
+        }
+
+        // The idle limit is injectable so the health check can be tested in
+        // milliseconds instead of waiting a full minute.
+        internal TashkeelClient(string python, string script, TimeSpan idleLimit)
+            : this(python, script, idleLimit, DefaultIdleShutdown)
+        {
+        }
+
+        internal TashkeelClient(string python, string script, TimeSpan idleLimit, TimeSpan idleShutdown)
         {
             _python = python;
             _script = script;
+            _idleLimit = idleLimit;
+            _idleShutdown = idleShutdown;
+            if (_idleShutdown > TimeSpan.Zero)
+                _idleTimer = new Timer(OnIdleTimer, null,
+                    System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        }
+
+        private void ArmIdleTimer()
+        {
+            if (_idleTimer == null) return;
+            try { _idleTimer.Change(_idleShutdown, TimeSpan.FromMilliseconds(-1)); }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void OnIdleTimer(object state)
+        {
+            lock (_gate)
+            {
+                if (_process == null || _process.HasExited || _idleTimer == null) return;
+                TimeSpan idle = DateTime.UtcNow - _lastUsed;
+                if (idle < _idleShutdown)
+                {
+                    try { _idleTimer.Change(_idleShutdown - idle, TimeSpan.FromMilliseconds(-1)); }
+                    catch (ObjectDisposedException) { }
+                    return;
+                }
+                Kill();
+                Logger.Write("tashkeel worker stopped after idle");
+            }
         }
 
         public void Ping()
         {
-            lock (_gate) { Execute("ping", null, "Tashkeel", null, false); }
+            lock (_gate) { Execute("ping", null, "Tashkeel", false); }
         }
 
         public string Diacritize(string text)
         {
-            return TextCommand("tashkeel", text, "Tashkeel", null);
-        }
-
-        // A lahja register asks the worker for the spoken form: dialect vowels
-        // and no case endings, instead of a Fuṣḥā reading.
-        public string Diacritize(string text, string lahja)
-        {
-            return TextCommand("tashkeel", text, "Tashkeel", Pronunciation.Normalize(lahja));
+            return TextCommand("tashkeel", text, "Tashkeel");
         }
 
         public string Pinyin(string text)
         {
-            return TextCommand("pinyin", text, "Pinyin", null);
+            return TextCommand("pinyin", text, "Pinyin");
         }
 
         // Aboo Saalih scheme only; the worker owns the table.
         public string Transliterate(string text)
         {
-            return Transliterate(text, null);
+            return TextCommand("translit", text, "Transliteration");
         }
 
-        public string Transliterate(string text, string lahja)
-        {
-            // The romanization must follow the same register as the card and
-            // the voice, or a Lahjah setting changes nothing the reader sees.
-            return TextCommand("translit", text, "Transliteration", lahja);
-        }
-
-        private string TextCommand(string command, string text, string name, string lahja)
+        private string TextCommand(string command, string text, string name)
         {
             lock (_gate)
             {
-                return Execute(command, text, name, lahja, true);
+                return Execute(command, text, name, true);
             }
         }
 
-        private string Execute(string command, string text, string name, string lahja, bool wantsText)
+        private string Execute(string command, string text, string name, bool wantsText)
         {
             TashkeelWorkerException last = null;
             for (int attempt = 0; attempt < 2; attempt++)
             {
+                if (attempt == 0 && !string.Equals(command, "ping", StringComparison.Ordinal))
+                    ReviveIfIdle();
                 int id = ++_nextId;
                 Dictionary<string, object> request = new Dictionary<string, object>();
                 request["id"] = id;
                 request["cmd"] = command;
                 if (text != null) request["text"] = text;
-                if (!string.IsNullOrEmpty(lahja)) request["lahja"] = lahja;
 
                 try
                 {
-                    Send(request);
-                    Dictionary<string, object> response = Receive(20000, id);
+                    bool started = Send(request);
+                    Dictionary<string, object> response = Receive(
+                        started ? StartupTimeoutMs : ResponseTimeoutMs, id);
                     bool ok = response.ContainsKey("ok") && Convert.ToBoolean(response["ok"]);
                     if (!ok)
                     {
                         string error = response.ContainsKey("error") ? Convert.ToString(response["error"]) : "unknown error";
                         throw new InvalidOperationException(name + " failed: " + error);
                     }
+                    _lastUsed = DateTime.UtcNow;
+                    ArmIdleTimer();
                     return wantsText
                         ? CleanOutput(response.ContainsKey("text") ? Convert.ToString(response["text"]) : "")
                         : "";
@@ -2451,13 +2536,38 @@ namespace Qalam
             return builder.ToString().Trim();
         }
 
-        private void Send(Dictionary<string, object> request)
+        // A worker that idled through sleep can keep a live process but stop
+        // answering. Ping it first; a dead pipe is replaced before the user's
+        // request waits for the full response timeout.
+        private void ReviveIfIdle()
+        {
+            if (_process == null || _process.HasExited) return;
+            if (DateTime.UtcNow - _lastUsed < _idleLimit) return;
+            int id = ++_nextId;
+            Dictionary<string, object> request = new Dictionary<string, object>();
+            request["id"] = id;
+            request["cmd"] = "ping";
+            try
+            {
+                Send(request);
+                Receive(IdlePingTimeoutMs, id);
+                _lastUsed = DateTime.UtcNow;
+            }
+            catch (Exception ex)
+            {
+                Kill();
+                Logger.Write("tashkeel worker replaced after idle: " + ex.Message);
+            }
+        }
+
+        private bool Send(Dictionary<string, object> request)
         {
             try
             {
-                EnsureStarted();
+                bool started = EnsureStarted();
                 _stdin.WriteLine(new JavaScriptSerializer().Serialize(request));
                 _stdin.Flush();
+                return started;
             }
             catch (TashkeelWorkerException)
             {
@@ -2532,9 +2642,9 @@ namespace Qalam
             return clean.Length <= 160 ? clean : clean.Substring(0, 160) + "\u2026";
         }
 
-        private void EnsureStarted()
+        private bool EnsureStarted()
         {
-            if (_process != null && !_process.HasExited) return;
+            if (_process != null && !_process.HasExited) return false;
             Kill();
 
             if (!File.Exists(_script))
@@ -2564,7 +2674,9 @@ namespace Qalam
             _stdin.NewLine = "\n";
             _stdin.AutoFlush = false;
             _stdout = new StreamReader(process.StandardOutput.BaseStream, Utf8.NoBom);
+            _lastUsed = DateTime.UtcNow;
             Logger.Write("tashkeel worker started: " + _python);
+            return true;
         }
 
         private void Kill()
@@ -2573,7 +2685,16 @@ namespace Qalam
             catch { }
             try { if (_stdout != null) _stdout.Dispose(); }
             catch { }
-            try { if (_process != null && !_process.HasExited) _process.Kill(); }
+            try
+            {
+                if (_process != null && !_process.HasExited)
+                {
+                    _process.Kill();
+                    // Let the old process release its pipes before a new one
+                    // starts, so a hung restart cannot leave two workers.
+                    _process.WaitForExit(2000);
+                }
+            }
             catch { }
             try { if (_process != null) _process.Dispose(); }
             catch { }
@@ -2585,6 +2706,9 @@ namespace Qalam
         public void Dispose()
         {
             lock (_gate) { Kill(); }
+            try { if (_idleTimer != null) _idleTimer.Dispose(); }
+            catch { }
+            _idleTimer = null;
         }
     }
 
@@ -2648,6 +2772,53 @@ namespace Qalam
                         log.AppendLine("stale_response_FAIL=" + ex.Message);
                     }
                 }
+
+                string pingHangScript = Path.Combine(directory, "ping_hang_worker.py");
+                File.WriteAllText(pingHangScript, PingHangWorker(), Utf8.NoBom);
+                using (TashkeelClient client = new TashkeelClient(python, pingHangScript, TimeSpan.Zero))
+                {
+                    try
+                    {
+                        string first = client.Diacritize("one");
+                        string second = client.Diacritize("two");
+                        log.AppendLine("idle_ping_recovery=" + first + "/" + second);
+                        if (first != "clean" || second != "clean") exitCode = 1;
+                    }
+                    catch (Exception ex)
+                    {
+                        exitCode = 1;
+                        log.AppendLine("idle_ping_recovery_FAIL=" + ex.Message);
+                    }
+                }
+
+                string echoScript = Path.Combine(directory, "echo_worker.py");
+                File.WriteAllText(echoScript, EchoWorker(), Utf8.NoBom);
+                using (TashkeelClient client = new TashkeelClient(python, echoScript,
+                    TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(250)))
+                {
+                    try
+                    {
+                        string first = client.Diacritize("one");
+                        bool alive = client.WorkerAlive;
+                        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+                        while (client.WorkerAlive && DateTime.UtcNow < deadline)
+                            System.Threading.Thread.Sleep(50);
+                        bool stopped = !client.WorkerAlive;
+                        string second = client.Diacritize("two");
+                        bool restarted = client.WorkerAlive;
+                        log.AppendLine("idle_stop_recovery=" + first + "/" + second +
+                            " stopped=" + stopped + " restarted=" + restarted +
+                            " restarts=" + client.Restarts);
+                        if (first != "clean" || second != "clean" || !alive ||
+                            !stopped || !restarted || client.Restarts != 0)
+                            exitCode = 1;
+                    }
+                    catch (Exception ex)
+                    {
+                        exitCode = 1;
+                        log.AppendLine("idle_stop_recovery_FAIL=" + ex.Message);
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -2700,9 +2871,161 @@ namespace Qalam
                    "    print(json.dumps({'id': req.get('id'), 'ok': True, 'text': 'clean'}), flush=True)\n";
         }
 
+        // The first request succeeds. The health ping that follows hangs, so
+        // the client must discard that worker and let the real request start a
+        // fresh one that answers.
+        private static string PingHangWorker()
+        {
+            return "import json, sys, time\n" +
+                   "count = 0\n" +
+                   "for line in sys.stdin:\n" +
+                   "    line = line.strip()\n" +
+                   "    if not line:\n        continue\n" +
+                   "    count += 1\n" +
+                   "    if count == 1:\n" +
+                   "        req = json.loads(line)\n" +
+                   "        print(json.dumps({'id': req.get('id'), 'ok': True, 'text': 'clean'}), flush=True)\n" +
+                   "    else:\n" +
+                   "        time.sleep(3600)\n";
+        }
+
+        private static string EchoWorker()
+        {
+            return "import json, sys\n" +
+                   "for line in sys.stdin:\n" +
+                   "    line = line.strip()\n" +
+                   "    if not line:\n        continue\n" +
+                   "    req = json.loads(line)\n" +
+                   "    print(json.dumps({'id': req.get('id'), 'ok': True, 'text': 'clean'}), flush=True)\n";
+        }
+
         private static string PyString(string value)
         {
             return "'" + value.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
+        }
+
+        private static string Arg(string[] args, string name)
+        {
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return null;
+        }
+    }
+
+    // Headless regression for the main window's maximize, minimize, hide, and
+    // tray-restore transitions. The window is transparent and off screen.
+    internal static class MainWindowSelfTest
+    {
+        public static int Run(string[] args)
+        {
+            string output = Arg(args, "--out");
+            if (string.IsNullOrEmpty(output)) output = Path.Combine(Paths.AppDir, "windowtest.txt");
+            StringBuilder log = new StringBuilder();
+            int exitCode = 0;
+            MainWindow window = null;
+            TashkeelClient tashkeel = null;
+            try
+            {
+                new System.Windows.Application();
+                Config config = Config.Load();
+                ThemeManager.Apply(config.Theme);
+                TranslationService translator = new TranslationService();
+                GrammarService grammar = new GrammarService();
+                tashkeel = new TashkeelClient(config);
+                window = new MainWindow(config, translator, tashkeel, grammar, null, null);
+                window.ShowInTaskbar = false;
+                window.WindowStartupLocation = WindowStartupLocation.Manual;
+                window.Left = -20000;
+                window.Top = -20000;
+                window.Opacity = 0;
+                window.Show();
+                Pump();
+                Check(log, ref exitCode, "initial_shown",
+                    window.IsVisible && window.WindowState == WindowState.Normal);
+
+                window.WindowState = WindowState.Maximized;
+                Pump();
+                Check(log, ref exitCode, "maximize", window.WindowState == WindowState.Maximized);
+
+                window.WindowState = WindowState.Minimized;
+                Pump();
+                window.ShowFromTray();
+                Pump();
+                Check(log, ref exitCode, "tray_restore_maximized",
+                    window.IsVisible && window.WindowState == WindowState.Maximized);
+
+                window.WindowState = WindowState.Normal;
+                Pump();
+                window.WindowState = WindowState.Minimized;
+                Pump();
+                window.ShowFromTray();
+                Pump();
+                Check(log, ref exitCode, "tray_restore_normal",
+                    window.IsVisible && window.WindowState == WindowState.Normal);
+
+                window.WindowState = WindowState.Maximized;
+                Pump();
+                window.Hide();
+                Pump();
+                window.ShowFromTray();
+                Pump();
+                Check(log, ref exitCode, "tray_reopen_maximized",
+                    window.IsVisible && window.WindowState == WindowState.Maximized);
+
+                window.WindowState = WindowState.Minimized;
+                Pump();
+                window.Hide();
+                Pump();
+                window.ShowFromTray();
+                Pump();
+                Check(log, ref exitCode, "tray_reopen_hidden_minimized",
+                    window.IsVisible && window.WindowState == WindowState.Maximized);
+
+                window.WindowState = WindowState.Normal;
+                Pump();
+                window.WindowState = WindowState.Minimized;
+                Pump();
+                window.Hide();
+                Pump();
+                window.ShowFromTray();
+                Pump();
+                Check(log, ref exitCode, "tray_reopen_hidden_normal",
+                    window.IsVisible && window.WindowState == WindowState.Normal);
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                log.AppendLine("FAIL=" + ex);
+            }
+            finally
+            {
+                try { if (window != null) { window.AllowClose(); window.Close(); } }
+                catch { }
+                try { if (tashkeel != null) tashkeel.Dispose(); }
+                catch { }
+            }
+
+            log.AppendLine("result=" + (exitCode == 0 ? "PASS" : "FAIL"));
+            string fullOutput = Path.GetFullPath(output);
+            string parent = Path.GetDirectoryName(fullOutput);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.WriteAllText(fullOutput, log.ToString(), Utf8.NoBom);
+            Console.WriteLine(log.ToString());
+            return exitCode;
+        }
+
+        private static void Pump()
+        {
+            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(delegate { }));
+        }
+
+        private static void Check(StringBuilder log, ref int exitCode, string name, bool ok)
+        {
+            log.AppendLine(name + "=" + (ok ? "ok" : "FAIL"));
+            if (!ok) exitCode = 1;
         }
 
         private static string Arg(string[] args, string name)
@@ -2945,13 +3268,25 @@ namespace Qalam
         public int MaxChars;
     }
 
+    // What the compact pop-up already got from the worker, handed to the main
+    // window so View in App does not vocalize or transliterate the same line twice.
+    internal sealed class TranscriptionNote
+    {
+        public string Kind = "";
+        public string Role = "";
+        public string Text = "";
+        public string Transliteration = "";
+        public string Speech = "";
+        public string SpeechLang = "";
+    }
+
     internal sealed class PopupWindow : Window
     {
         private const double WindowWidth = 528;
 
         public event Action<string> TargetChanged;
         public event Action<string> CharactersRequested;
-        public event Action<TranslationResult> ViewInAppRequested;
+        public event Action<TranslationResult, TranscriptionNote> ViewInAppRequested;
 
         private readonly Border _root;
         private readonly TextBlock _source;
@@ -3282,7 +3617,10 @@ namespace Qalam
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            TextBlock hint = Ui.Label("Highlight, then Ctrl + C + C anywhere  \u00b7  Esc to dismiss", 10.5, Ui.Faint, FontWeights.Normal);
+            TextBlock hint = Ui.Label("Highlight, then Ctrl + C + C anywhere\nEsc to dismiss", 10.5, Ui.Faint, FontWeights.Normal);
+            hint.TextWrapping = TextWrapping.Wrap;
+            hint.LineHeight = 15;
+            hint.Margin = new Thickness(0, 0, 14, 0);
             hint.VerticalAlignment = VerticalAlignment.Center;
             footer.Children.Add(hint);
 
@@ -3537,6 +3875,7 @@ namespace Qalam
                 {
                     if (result.Engine == "phrasebook") _status.Text = "Colloquial meaning";
                     else if (result.Engine == "offline") _status.Text = "Offline translation on this device";
+                    else if (result.Engine == "local-context") _status.Text = "Context resolved on this device";
                     else _status.Text = "Slang register preserved on this device";
                     _status.Foreground = Ui.Muted;
                 }
@@ -3565,10 +3904,7 @@ namespace Qalam
 
         public void ShowTashkeel(string text, string role, string transliteration)
         {
-            // The register also picks the speech tag, so Listen reads the same
-            // lahja the tashkeel was produced in.
-            ShowTranscription("TASHKEEL", text, role, true, text,
-                Pronunciation.TtsLanguage(Pronunciation.Current));
+            ShowTranscription("TASHKEEL", text, role, true, text, "ar");
             _cachedTransliteration = transliteration == null ? "" : transliteration;
             _transliteration.Text = _cachedTransliteration;
             _transliteration.Visibility = string.IsNullOrEmpty(_cachedTransliteration)
@@ -3624,6 +3960,9 @@ namespace Qalam
             _cachedTashkeelKind = "TASHKEEL";
             _cachedTashkeelSpeech = "";
             _cachedTashkeelSpeechLang = "ar";
+            // Pinyin has no romanization of its own; a stale line from the
+            // previous Arabic card must not follow it.
+            _cachedTransliteration = "";
         }
 
         public void ShowTranscriptionUnavailable(string kind)
@@ -3797,12 +4136,25 @@ namespace Qalam
         private void OpenInApp()
         {
             TranslationResult result = _currentResult;
-            Action<TranslationResult> handler = ViewInAppRequested;
+            Action<TranslationResult, TranscriptionNote> handler = ViewInAppRequested;
             if (result == null || handler == null || result.TashkeelOnly ||
                 !string.IsNullOrEmpty(result.Error) || string.IsNullOrEmpty(result.Translation))
                 return;
             Hide();
-            handler(result);
+            handler(result, BuildTranscriptionNote());
+        }
+
+        private TranscriptionNote BuildTranscriptionNote()
+        {
+            if (string.IsNullOrEmpty(_cachedTashkeel)) return null;
+            TranscriptionNote note = new TranscriptionNote();
+            note.Kind = _cachedTashkeelKind;
+            note.Role = _cachedTashkeelRole;
+            note.Text = _cachedTashkeel;
+            note.Transliteration = _cachedTransliteration;
+            note.Speech = _cachedTashkeelSpeech;
+            note.SpeechLang = _cachedTashkeelSpeechLang;
+            return note;
         }
 
         private void Copy(string text, string what)
@@ -3949,7 +4301,6 @@ namespace Qalam
             _context = new ContextService();
             _grammar = new GrammarService();
             _tashkeel = new TashkeelClient(_config);
-            SpeechService.Vocalizer = _tashkeel.Diacritize;
             _popup = new PopupWindow();
             _popup.TargetChanged += OnPopupTargetChanged;
             _popup.ViewInAppRequested += OnPopupViewInApp;
@@ -4044,12 +4395,12 @@ namespace Qalam
             _main.ShowFromTray();
         }
 
-        private void OnPopupViewInApp(TranslationResult result)
+        private void OnPopupViewInApp(TranslationResult result, TranscriptionNote note)
         {
             if (result == null) return;
             _last = result;
             ShowMainWindow();
-            if (_main != null) _main.ShowFromPopup(result);
+            if (_main != null) _main.ShowFromPopup(result, note);
         }
 
         private void OnDoubleCopy(uint sequence)
@@ -4333,11 +4684,11 @@ namespace Qalam
             {
                 try
                 {
-                    string vocalized = await Task.Run(() => _tashkeel.Diacritize(transcription, _config.SpokenLahjah));
+                    string vocalized = await Task.Run(() => _tashkeel.Diacritize(transcription));
                     if (generation != _analysisGeneration) return;
                     Logger.Write("tashkeel ok: " + role + " chars=" + vocalized.Length);
                     string romanized = null;
-                    try { romanized = await Task.Run(() => _tashkeel.Transliterate(transcription, _config.SpokenLahjah)); }
+                    try { romanized = await Task.Run(() => _tashkeel.Transliterate(transcription)); }
                     catch (Exception ex) { Logger.Write("transliteration: " + ex.Message); }
                     if (generation != _analysisGeneration) return;
                     _popup.ShowTashkeel(vocalized, role, romanized);
@@ -4656,28 +5007,6 @@ namespace Qalam
             WinForms.ToolStripMenuItem show = new WinForms.ToolStripMenuItem("Show last result");
             show.Click += delegate { if (_last != null) _popup.ShowAgain(_last); };
             menu.Items.Add(show);
-
-            WinForms.ToolStripMenuItem pronunciation = new WinForms.ToolStripMenuItem("Pronunciation");
-            foreach (string code in Pronunciation.Codes)
-            {
-                string lahja = code;
-                WinForms.ToolStripMenuItem entry = new WinForms.ToolStripMenuItem(Pronunciation.Name(lahja));
-                entry.Checked = Pronunciation.Normalize(_config.SpokenLahjah) == lahja;
-                entry.Click += delegate
-                {
-                    _config.SpokenLahjah = lahja;
-                    Pronunciation.Current = lahja;
-                    _config.Save();
-                    foreach (WinForms.ToolStripItem item in pronunciation.DropDownItems)
-                    {
-                        WinForms.ToolStripMenuItem row = item as WinForms.ToolStripMenuItem;
-                        if (row != null) row.Checked = Pronunciation.Normalize(_config.SpokenLahjah) == lahja;
-                    }
-                    Logger.Write("pronunciation register: " + lahja);
-                };
-                pronunciation.DropDownItems.Add(entry);
-            }
-            menu.Items.Add(pronunciation);
 
             WinForms.ToolStripMenuItem characters = new WinForms.ToolStripMenuItem("Chinese Characters\u2026");
             characters.Click += delegate

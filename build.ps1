@@ -11,6 +11,14 @@ if (-not (Test-Path -LiteralPath $csc)) {
     throw "In-box .NET Framework compiler not found: $csc"
 }
 
+# System.Speech ships with Windows but only in the GAC, not beside csc.
+$systemSpeech = Join-Path $env:WINDIR 'Microsoft.NET\assembly\GAC_MSIL\System.Speech'
+$systemSpeech = Get-ChildItem -LiteralPath $systemSpeech -Recurse -Filter 'System.Speech.dll' -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty FullName
+if (-not $systemSpeech) {
+    throw "System.Speech.dll not found in the .NET Framework GAC; it is required for voice dictation."
+}
+
 $outDir = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $exe = Join-Path $outDir 'Qalam.exe'
@@ -38,6 +46,7 @@ $cscArgs = @(
     "/r:`"$framework\System.IO.Compression.FileSystem.dll`""
     "/r:`"$framework\System.Xml.dll`""
     "/r:`"$framework\System.Xml.Linq.dll`""
+    "/r:`"$systemSpeech`""
     "/r:`"$wpf\PresentationFramework.dll`""
     "/r:`"$wpf\PresentationCore.dll`""
     "/r:`"$wpf\WindowsBase.dll`""
@@ -50,8 +59,8 @@ $cscArgs = @(
     (Join-Path $root 'src\LanguageCatalog.cs')
     (Join-Path $root 'src\SpeechLanguage.cs')
     (Join-Path $root 'src\ListenControl.cs')
+    (Join-Path $root 'src\Dictation.cs')
     (Join-Path $root 'src\Colloquial.cs')
-    (Join-Path $root 'src\Pronunciation.cs')
     (Join-Path $root 'src\LocalModel.cs')
     (Join-Path $root 'src\TranslationContext.cs')
     (Join-Path $root 'src\Grammar.cs')

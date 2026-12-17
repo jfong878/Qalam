@@ -96,6 +96,7 @@ namespace Qalam
         private string _lastTranslation = "";
         private TranslationResult _currentResult;
         private int _requestId;
+        private WindowState _restoreState = WindowState.Normal;
 
         public MainWindow(Config config, TranslationService translator, TashkeelClient tashkeel,
             GrammarService grammar, Action<TranslationResult> onResult, Action onTranslateDocument)
@@ -119,6 +120,12 @@ namespace Qalam
             UseLayoutRounding = true;
             try { Icon = LoadWindowIcon(); }
             catch { }
+            StateChanged += delegate
+            {
+                // Remember the last normal or maximized state so a tray restore
+                // does not turn a maximized window into a normal one.
+                if (WindowState != WindowState.Minimized) _restoreState = WindowState;
+            };
 
             Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e)
             {
@@ -687,15 +694,23 @@ namespace Qalam
 
         public void ShowFromTray()
         {
+            if (WindowState == WindowState.Minimized) WindowState = _restoreState;
             if (!IsVisible) Show();
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            Activate();
-            try
+            if (_restoreState == WindowState.Maximized && WindowState != WindowState.Maximized)
+                WindowState = WindowState.Maximized;
+            bool activated = Activate();
+            if (!activated)
             {
-                Topmost = true;
-                Topmost = false;
+                // Only fall back to the z-order bump when activation failed, so
+                // a normal restore does not flash the window above other apps.
+                try
+                {
+                    Topmost = true;
+                    Topmost = false;
+                    Activate();
+                }
+                catch { }
             }
-            catch { }
             FocusInput();
         }
 
@@ -2160,10 +2175,14 @@ namespace Qalam
             if (_sourceText == null || _input == null) return;
             string source = (_sourceText.Text ?? "").Trim();
             string typed = (_input.Text ?? "").Trim();
+            // A long translation sends only its first MaxChars to the service,
+            // so the source can be a prefix of the text box. That is still the
+            // same text the user can see above, cut at the limit.
+            bool shownAbove = string.Equals(source, typed, StringComparison.Ordinal) ||
+                (typed.Length > source.Length && typed.StartsWith(source, StringComparison.Ordinal));
             // The source text and its Listen button share one row, so hide the
             // row as a whole. A match must not leave a lone button behind.
-            Visibility visibility = source.Length > 0 &&
-                !string.Equals(source, typed, StringComparison.Ordinal)
+            Visibility visibility = source.Length > 0 && !shownAbove
                 ? Visibility.Visible : Visibility.Collapsed;
             _sourceText.Visibility = visibility;
             if (_sourceRow != null) _sourceRow.Visibility = visibility;

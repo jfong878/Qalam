@@ -70,9 +70,10 @@ an Iḍāfah appears:
 | Genitive adjective after Iḍāfah | `Ibn Rajab il-Ḥanbalee` | `Ibn Rajab al-Ḥanbalee` |
 
 `Ibn Rajab il-Ḥanbalee` follows `Ibn(u) Rajab(i)l-Ḥanbalee`: `Rajab` is
-genitive after `Ibn`, and its `i` glides into the article. The same pattern
-gives `Ibn il-Qayyim il-Jawzeeyah`. Do not apply the glide at Waqf or where the
-article is not connected in Waṣl.
+genitive after `Ibn`, and its `i` glides into the article. Do not apply the
+glide at Waqf or where the article is not connected in Waṣl. Nor does it apply
+to the name `Ibn ul-Qayyim`: nothing stands before al-Qayyim to make it `il-`
+(owner, 2026-12-16), so it keeps the plain `ul-`.
 
 ## 3. Iḍāfah-Dependent Name: 'Abdullaah vs 'Abdillaah
 

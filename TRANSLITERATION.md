@@ -115,7 +115,7 @@ When the article follows a Muḍaaf noun — an Iḍaafah, "X of the Y" — the 
 drops in Waṣl and the Laam joins with the **active case vowel of the preceding
 word**, replacing the default `a`:
 
-> 'Uloom ul-Ḥadeeth · Qawaa'id il-Fiqheeyah · ḤifdH ul-Mutoon · Jawaab uṣ-Ṣaḥeeḥ
+> 'Uloom ul-Ḥadeeth · Qawaa'id ul-Fiqheeyah · ḤifdH ul-Mutoon · Jawaab uṣ-Ṣaḥeeḥ
 
 The sun letters still assimilate here, and under Rule 5 the case vowel merges
 directly into the assimilated letter:
@@ -135,14 +135,15 @@ of `al-` is replaced by the case vowel of the preceding word.
 |-------------------|-------|---------|
 | Rafa' — Nominative | `u` | Jawaab uṣ-Ṣaḥeeḥ · Fasl ul-Kalaam |
 | Nasb — Accusative | `a` | Naṣr al-Islaam · Dars al-Manṭiq |
-| Jarr — Genitive | `i` | 'Ilm il-Bayaan · Ibn il-Qayyim il-Jawzeeyah · Ibn Rajab il-Ḥanbalee |
+| Jarr — Genitive | `i` | 'Ilm il-Bayaan · Ibn Rajab il-Ḥanbalee |
 
 **Iḍāfah guardrail:** the glide is not limited to the Muḍaaf noun itself; it
 also applies to a genitive adjective after the Muḍaaf Ilayh. `Ibn Rajab
 il-Ḥanbalee` follows `Ibn(u) Rajab(i)l-Ḥanbalee`: `Rajab` is genitive after
-`Ibn`, and its `i` glides into the article. The same pattern gives `Ibn
-il-Qayyim il-Jawzeeyah`. Do not apply the glide at Waqf or where the article is
-not connected in Waṣl.
+`Ibn`, and its `i` glides into the article. Do not apply the glide at Waqf or
+where the article is not connected in Waṣl. Nor does it apply to the name
+`Ibn ul-Qayyim`: nothing stands before al-Qayyim to make it `il-` (owner,
+2026-12-16), so it keeps the plain `ul-`.
 
 Sun-letter glides merge into the assimilated letter itself — `Jawaab uṣ-Ṣaḥeeḥ`
 (never `Jawaab aṣ-Ṣaḥeeḥ`); moon letters simply take the glide on the Laam.

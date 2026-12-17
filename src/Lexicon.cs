@@ -592,7 +592,7 @@ namespace Qalam
                 result.Detected = language;
                 result.Target = "en";
                 result.MaxChars = 10000;
-                window.ShowFromPopup(result);
+                window.ShowFromPopup(result, null);
             }
             else
             {

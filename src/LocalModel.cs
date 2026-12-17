@@ -406,6 +406,7 @@ namespace Qalam
             prompt.Append("- Preserve the meaning, tone, register, names, numbers, and formatting.\n");
             prompt.Append("- Do not explain, summarize, censor, or add commentary.\n");
             prompt.Append("- Use natural, idiomatic language in the target language.\n");
+            prompt.Append("- Keep prepositions explicit; do not turn a locative phrase into a progressive verb (في الشحن is \"in shipping\", not \"shipping\").\n");
             if (!string.IsNullOrWhiteSpace(context))
                 prompt.Append("- Resolve pronouns and references from the surrounding passage, and keep its terminology consistent.\n");
             prompt.Append("- Return only the translation.\n\n");
@@ -466,6 +467,7 @@ namespace Qalam
             prompt.Append("- Preserve the exact meaning, tone, dialect, and level of profanity.\n");
             prompt.Append("- Do not censor, soften, explain, add, or omit anything.\n");
             prompt.Append("- If the source is vulgar or slangy, the translation must be equally vulgar or slangy.\n");
+            prompt.Append("- Keep prepositions explicit; do not turn a locative phrase into a progressive verb (في الشحن is \"in shipping\", not \"shipping\").\n");
             if (!string.IsNullOrWhiteSpace(context))
                 prompt.Append("- Resolve pronouns and references from the surrounding passage, and keep its terminology consistent.\n");
             prompt.Append("- Return only the translation.\n\n");

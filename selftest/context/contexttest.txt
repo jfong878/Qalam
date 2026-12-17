@@ -9,6 +9,12 @@ PASS detect-spanish
 PASS detect-arabic
 PASS detect-script-guard
 PASS detect-target-guard
+PASS preposition-dropped
+PASS preposition-kept
+PASS preposition-idiom
+PASS preposition-absent
+PASS preposition-restored
+PASS progressive-reading
 PASS prompt-found
 PASS prompt-context
 PASS prompt-rule
@@ -20,6 +26,7 @@ Rules:
 - Preserve the meaning, tone, register, names, numbers, and formatting.
 - Do not explain, summarize, censor, or add commentary.
 - Use natural, idiomatic language in the target language.
+- Keep prepositions explicit; do not turn a locative phrase into a progressive verb (في الشحن is "in shipping", not "shipping").
 - Resolve pronouns and references from the surrounding passage, and keep its terminology consistent.
 - Return only the translation.
 
@@ -35,6 +42,7 @@ Rules:
 - Preserve the exact meaning, tone, dialect, and level of profanity.
 - Do not censor, soften, explain, add, or omit anything.
 - If the source is vulgar or slangy, the translation must be equally vulgar or slangy.
+- Keep prepositions explicit; do not turn a locative phrase into a progressive verb (في الشحن is "in shipping", not "shipping").
 - Resolve pronouns and references from the surrounding passage, and keep its terminology consistent.
 - Return only the translation.
 

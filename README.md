@@ -106,8 +106,9 @@ and produces:
 - `dist/latest.json` — update manifest used by Qalam
 - `dist/latest.yml` — equivalent generic-feed metadata
 
-The setup is unsigned by default, so Windows SmartScreen will warn until a
-code-signing certificate is configured.
+Without a code-signing certificate, the setup is unsigned and Windows SmartScreen
+will warn. See [Code signing](#code-signing) for the required certificate and
+environment variables.
 
 For each release, use the release script. It updates `src/AssemblyInfo.cs`,
 builds with the same version, creates a draft, verifies every asset, publishes
@@ -148,6 +149,60 @@ publish step is interrupted after the draft is created, rerun with
 and rebuilt before publishing. Release notes are required through `-Notes` or `-NotesFile`. The build phase
 refuses to reuse or lower the current assembly version; `-PublishOnly` requires
 artifacts already built at the requested version.
+
+### Code signing
+
+`build-installer.ps1` signs `Qalam.exe` before packaging and signs the setup after
+NSIS builds it whenever a code-signing certificate is configured. It then writes
+`latest.json` and `latest.yml` from the signed installer. If no certificate is
+configured, it builds an unsigned setup and matches the manifests to that file.
+
+The certificate must carry the Code Signing EKU (OID `1.3.6.1.5.5.7.3.3`), have a
+private key, be currently valid, and chain to a Windows-trusted CA.
+Client-authentication and server-authentication certificates are rejected.
+
+Provide the certificate in one of these ways:
+
+- **Installed certificate:** import it into `Cert:\CurrentUser\My` (or
+  `Cert:\LocalMachine\My`), then set `QALAM_SIGN_THUMBPRINT` to its thumbprint. If
+  exactly one valid code-signing certificate is installed, the build script uses
+  it automatically.
+- **PFX file:** set `QALAM_SIGN_PFX` to the PFX path and
+  `QALAM_SIGN_PFX_PASSWORD` to its password. Relative paths resolve from the
+  repository root.
+- **Local config:** copy `signing.example.json` to `.signing.json` and fill in
+  `thumbprint` or `pfx`, plus `timestampUrl` if needed. `.signing.json` is ignored
+  by git. Keep the PFX password in `QALAM_SIGN_PFX_PASSWORD`, not in a tracked
+  file.
+
+Environment variables override `.signing.json`. `QALAM_SIGN_TIMESTAMP` overrides
+the default timestamp server (`http://timestamp.digicert.com`); use `none` only
+for local tests. Build parameters `-CertificateThumbprint`, `-PfxPath`,
+`-PfxPassword`, and `-TimestampUrl` override both.
+
+Build or re-sign the current version after adding the certificate:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build-installer.ps1 `
+  -Version 1.0.35 -NotesFile .\release-notes-1.0.35.txt -SkipBuild
+```
+
+Verify both files:
+
+```powershell
+Get-AuthenticodeSignature .\dist\Qalam.exe, .\dist\Qalam-Setup-1.0.35.exe |
+  Format-List Path, Status, SignerCertificate, TimeStamperCertificate
+```
+
+`release.ps1` refuses to start a full release unless a signing certificate is
+available, and refuses to publish unless both `Qalam.exe` and the setup have a
+valid timestamped signature. `-BuildOnly` still prepares an unsigned build for
+inspection; `-PublishOnly` and a full release fail without signatures.
+
+A new OV certificate can still show a SmartScreen warning until Windows builds
+reputation for it. An EV certificate or a cloud signing service such as Azure
+Trusted Signing avoids most warnings; this script supports PFX and installed-store
+certificates, not cloud signing APIs. Never commit a PFX, password, or private key.
 
 ## Updates
 
@@ -209,7 +264,7 @@ update host. Use a protected host and sign the setup before public distribution.
 | `AutoTarget` | `true` | Arabic source → English, everything else → Arabic |
 | `Target` | `"ar"` | Target used when `AutoTarget` is false |
 | `DoubleCopyWindowMs` | `600` | Maximum gap between the two Ctrl+C presses |
-| `MaxChars` | `600` | Longer selections are trimmed |
+| `MaxChars` | `10000` | Maximum characters sent for translation; longer text is trimmed |
 | `PythonPath` | `""` | Optional explicit interpreter for the tashkeel worker |
 | `PdfPythonPath` | `""` | Optional explicit interpreter for the PDF bridge; blank uses `PythonPath` or the installed virtual environment |
 | `SyncFolder` | `""` | Optional folder for `history.json` and `favorites.json`, for example a OneDrive folder; blank means `%LOCALAPPDATA%\Qalam` |
@@ -480,8 +535,9 @@ available, while Tatoeba, MyMemory, and Google are never contacted in `offline` 
 ## Documents
 
 **Translate document…** in the main window, or in the tray menu, translates a `.docx`
-or a text-based `.pdf` and writes a separate output file. The original is never
-overwritten, and a failed or cancelled run does not leave a partial document behind.
+or a `.pdf` (selectable text or scanned pages read with Windows OCR) and writes a
+separate output file. The original is never overwritten, and a failed or cancelled run
+does not leave a partial document behind.
 
 - **DOCX** is translated through its WordprocessingML parts. Paragraph and run styles,
   colors, fonts, sizes, bold/italic runs, tables, headers, footers, footnotes,
@@ -492,8 +548,10 @@ overwritten, and a failed or cancelled run does not leave a partial document beh
   backgrounds, borders, and links left in place. Text that cannot fit is reduced within
   the box; if it still cannot fit, the original passage is kept and the result dialog
   reports a layout warning rather than leaving a blank hole.
-- Scanned PDFs need OCR, which Qalam does not bundle. Password-protected and encrypted
-  PDFs are refused with an explanation.
+- Scanned PDFs use the Windows OCR engine and the installed OCR language pack that
+  reads the page best; add OCR languages in Windows Settings > Time & language >
+  Language & region. Password-protected and encrypted PDFs are refused with an
+  explanation.
 
 The document path uses the same translation service and target selection as the popup.
 Long documents report progress and can be cancelled from the progress window.
@@ -536,29 +594,18 @@ the run finishes or is cancelled.
 ## Tashkeel quality
 
 Mishkal is a rule-based diacritizer, not a human. It is usually right on common MSA but
-can misplace shadda or case endings, for example `السلام عليكم` can come out as
-`السِّلَامُ عَلَيْكُمْ` instead of `السَّلَامُ عَلَيْكُمْ`. Treat the output as a
-reading aid and review anything that will be published or taught.
+can misplace shadda or case endings on sentences outside the built-in repairs. Treat
+the output as a reading aid and review anything that will be published or taught.
 
 Already-vocalized text is passed through without doubling the marks.
 
-## Pronunciation and Lahjāt
+## Pronunciation
 
-Tashkeel and the **Listen** button follow a pronunciation register, chosen from tray ->
-**Pronunciation** or with `SpokenLahja` in `config.json`. The default is **Fuṣḥā**;
-the others are Egyptian, Levantine, Gulf, Sudanese, Iraqi, Yemeni, Hijazi, Moroccan,
-Tunisian, Algerian, and Libyan.
-
-Fuṣḥā keeps Mishkal's case endings and Tanwīn. A lahjah register runs a second pass in
-the offline worker: the dialect forms it knows are vocalized the way they are spoken
-(`هسي` -> `هَسِّي`, `بخلص` -> `بَخَلِّص`, `ماشي` -> `مَاشِي`) and the ʾIʿrāb is
-dropped, because nobody says `بَخَلُّصُ` in the street. The Listen button sends that
-same vocalized line to the speech service, so the audio follows the register instead of
-reading the text as MSA.
-
-The speech service exposes one Arabic voice: every regional tag returns the same audio,
-so the difference you hear comes from the vowels and endings in the vocalized text, not
-from a different speaker. Words outside the dialect lexicon still get the MSA reading.
+Tashkeel and **Listen** are Fuṣḥā-only for now. The worker keeps Mishkal's case endings
+and Tanwīn, and the speech service reads that vocalized text with its single Arabic
+voice. The Lahjāt pronunciation register, its tray menu, and the `SpokenLahjah`
+setting have been removed; the phrasebook still labels each colloquial entry with the
+dialects that use it.
 
 
 ## Pinyin
@@ -670,9 +717,10 @@ Android binary.
   every word or language pair has an entry.
 - Google's endpoints are unofficial and can return HTTP 429. The parallel endpoints and
   MyMemory fallback reduce, but cannot remove, that dependency.
-- PDF translation works on selectable text, not scanned images. It reuses the original
-  text boxes, so unusually complex multi-column layouts can produce a layout warning;
-  Qalam keeps the original passage rather than deleting it.
+- PDF translation handles selectable text and scanned pages through the Windows OCR
+  engine. OCR needs an installed OCR language pack and can misread noisy scans. It
+  reuses the original text boxes, so unusually complex multi-column layouts can produce
+  a layout warning; Qalam keeps the original passage rather than deleting it.
 - The document translator does not add tashkeel automatically. Use the popup or the main
   window on the Arabic text you want vocalized.
 - Qalam does not bundle an offline translation model. `offline` mode uses a separately
@@ -688,7 +736,9 @@ Android binary.
   force fresh network lookups.
 - The desktop app is Windows-only. The browser client works in desktop browsers and
   phones on the same LAN, but there is no standalone native iOS/Android app. The
-  tashkeel worker adds roughly 80–100 MB of RAM while idle.
+  tashkeel worker uses roughly 80–130 MB of RAM while it is running; it exits after five
+  minutes without use to release that memory and starts again on the next tashkeel
+  request.
 - **Study stays local.** The deck is a JSON file shared by the desktop and browser
   clients and synced only if `SyncFolder` points at a shared folder. There is no Qalam
   account or cloud deck. The browser URL contains a local access token; treat it as a

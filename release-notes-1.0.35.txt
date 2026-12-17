@@ -1,0 +1,8 @@
+Qalam 1.0.35
+
+- Single-word lookups now show a local Senses card for Arabic and Chinese words, with the source and era named.
+- Translation can use the surrounding paragraph for context, including from the popup and the mobile API.
+- Arabic tashkeel fixes cover prefixed words, the article kasra, punctuation spacing, and common Fuṣḥā sentences. Transliteration now follows the writer's own tashkeel and keeps Fuṣḥā only; the Lahjāt register is removed.
+- The Tashkeel worker stops after five minutes idle to release its memory, and starts again on the next request.
+- The main window now keeps its maximized state when restored from the tray and avoids an always-on-top flash on restore.
+- The build signs `Qalam.exe` and the setup when a code-signing certificate is configured. The release script refuses to publish without a valid timestamped signature.

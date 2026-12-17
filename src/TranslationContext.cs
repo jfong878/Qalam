@@ -79,6 +79,114 @@ namespace Qalam
             return fromContext;
         }
 
+        // Arabic prepositions whose English counterpart is normally written out.
+        // A public engine that reads a prepositional phrase as a progressive
+        // verb drops it entirely: "سأكون في الشحن" becomes "I'll be shipping"
+        // even when the passage shows that الشحن names the shipping department.
+        private static readonly string[] ArabicPrepositions = new string[]
+        {
+            "في", "على", "من", "إلى", "الى", "عن", "مع", "عند", "بين", "خلال",
+            "عبر", "حول", "نحو", "ضد", "تحت", "فوق", "أمام", "خلف", "لدى", "منذ"
+        };
+
+        private static readonly HashSet<string> EnglishPrepositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "in", "on", "at", "to", "from", "with", "by", "for", "about", "of",
+            "into", "onto", "over", "under", "above", "below", "between", "among",
+            "during", "through", "across", "around", "toward", "towards", "against",
+            "inside", "outside", "within", "without", "behind", "beside", "near",
+            "off", "upon", "per", "via", "since", "after", "before", "until", "till"
+        };
+
+        // A suspicion, not a verdict: the source carries a preposition and the
+        // translation expresses none. The caller asks the context-aware local
+        // model and keeps its answer only when that answer restores one.
+        public static bool PrepositionDropped(string source, string translation)
+        {
+            if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(translation)) return false;
+            if (!HasArabicPreposition(source)) return false;
+            return !HasEnglishPreposition(translation);
+        }
+
+        public static bool RestoresPreposition(string translation)
+        {
+            return HasEnglishPreposition(translation);
+        }
+
+        // The wrong reading of a locative phrase is a progressive verb:
+        // "I'll be shipping" for "سأكون في الشحن". Without a passage this is the
+        // only shape the repair is allowed to reconsider, so an ordinary short
+        // answer such as "I'll be home" is never second-guessed.
+        public static bool LooksProgressive(string translation)
+        {
+            if (string.IsNullOrWhiteSpace(translation)) return false;
+            string[] words = Pattern(translation);
+            for (int i = 0; i + 1 < words.Length; i++)
+            {
+                if (!string.Equals(words[i], "be", StringComparison.OrdinalIgnoreCase)) continue;
+                if (words[i + 1].Length > 4 &&
+                    words[i + 1].EndsWith("ing", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static string[] Pattern(string text)
+        {
+            List<string> words = new List<string>();
+            StringBuilder word = new StringBuilder();
+            foreach (char c in text)
+            {
+                if (char.IsLetter(c) || c == '\'')
+                {
+                    word.Append(char.ToLowerInvariant(c));
+                    continue;
+                }
+                if (word.Length == 0) continue;
+                words.Add(word.ToString());
+                word.Length = 0;
+            }
+            if (word.Length > 0) words.Add(word.ToString());
+            return words.ToArray();
+        }
+
+        private static bool HasArabicPreposition(string text)
+        {
+            string folded = Colloquial.Fold(text);
+            foreach (string word in folded.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string bare = TrimWord(word);
+                foreach (string preposition in ArabicPrepositions)
+                    if (string.Equals(bare, preposition, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private static string TrimWord(string word)
+        {
+            int start = 0;
+            int end = word.Length;
+            while (start < end && !char.IsLetter(word[start])) start++;
+            while (end > start && !char.IsLetter(word[end - 1])) end--;
+            return word.Substring(start, end - start);
+        }
+
+        private static bool HasEnglishPreposition(string text)
+        {
+            StringBuilder word = new StringBuilder();
+            foreach (char c in text)
+            {
+                if (char.IsLetter(c) || c == '\'')
+                {
+                    word.Append(char.ToLowerInvariant(c));
+                    continue;
+                }
+                if (word.Length == 0) continue;
+                if (EnglishPrepositions.Contains(word.ToString())) return true;
+                word.Length = 0;
+            }
+            return word.Length > 0 && EnglishPrepositions.Contains(word.ToString());
+        }
+
         private static bool ScriptsCompatible(string text, string context)
         {
             int fragment = ScriptGroup(text);
@@ -163,6 +271,22 @@ namespace Qalam
             exit |= Check(log, "detect-target-guard",
                 TranslationContext.DetectSource("\u2026\u2026", "\u4ed6\u53bb\u4e86\u5b66\u6821\u3002", "zh") == null);
 
+            exit |= Check(log, "preposition-dropped",
+                TranslationContext.PrepositionDropped("سأكون في الشحن", "I'll be shipping"));
+            exit |= Check(log, "preposition-kept",
+                !TranslationContext.PrepositionDropped("سأكون في الاجتماع", "I'll be in the meeting"));
+            exit |= Check(log, "preposition-idiom",
+                TranslationContext.PrepositionDropped("سأكون في الانتظار", "I'll be waiting"));
+            exit |= Check(log, "preposition-absent",
+                !TranslationContext.PrepositionDropped("سأشحن الطلب غدًا", "I'll ship the order tomorrow"));
+            exit |= Check(log, "preposition-restored",
+                TranslationContext.RestoresPreposition("I will be in shipping.") &&
+                !TranslationContext.RestoresPreposition("I will be waiting."));
+            exit |= Check(log, "progressive-reading",
+                TranslationContext.LooksProgressive("I'll be shipping") &&
+                !TranslationContext.LooksProgressive("I'll be home") &&
+                !TranslationContext.LooksProgressive("I will ship the order tomorrow."));
+
             MethodInfo general = typeof(LocalModelClient).GetMethod(
                 "BuildGeneralPrompt", BindingFlags.Static | BindingFlags.NonPublic);
             MethodInfo local = typeof(LocalModelClient).GetMethod(
@@ -236,6 +360,10 @@ namespace Qalam
             online.ConfigureProvider(true, endpoint, model, "online");
             TranslationService offline = new TranslationService();
             offline.ConfigureProvider(true, endpoint, model, "offline");
+            // Auto mode is the only path that can repair an online answer with
+            // the passage, so it is the row that shows the context repair.
+            TranslationService automatic = new TranslationService();
+            automatic.ConfigureProvider(true, endpoint, model, "auto");
 
             List<ContextCompareCase> cases = BuildCases();
             List<Dictionary<string, object>> rows = new List<Dictionary<string, object>>();
@@ -253,6 +381,8 @@ namespace Qalam
                 Run(online, item, "online", item.Context, rows, log);
                 Run(offline, item, "offline", null, rows, log);
                 Run(offline, item, "offline", item.Context, rows, log);
+                Run(automatic, item, "auto", null, rows, log);
+                Run(automatic, item, "auto", item.Context, rows, log);
             }
 
             File.WriteAllText(Path.Combine(output, "context-compare.json"),
@@ -353,6 +483,18 @@ namespace Qalam
                 "\u7232\u5584\u8005\u5929\u5831\u4ee5\u5fb7\u3002\u7232\u4e0d\u5584\u8005\u5929\u5831\u4ee5\u798d\u3002";
             shuoyuan.Expected = new string[] { "petty", "self-restraint" };
             cases.Add(shuoyuan);
+
+            // Google reads the locative phrase as a progressive verb and drops
+            // the preposition. The passage names the shipping department, so
+            // the correct rendering is "in shipping".
+            ContextCompareCase shipping = new ContextCompareCase();
+            shipping.Id = "shipping-department";
+            shipping.Source = "ar";
+            shipping.Target = "en";
+            shipping.Text = "سأكون في الشحن";
+            shipping.Context = "كل الطلبات تمر عبر قسم الشحن في الشركة، ومسؤول الشحن يتابع كل طلب قبل خروجه.";
+            shipping.Expected = new string[] { "in shipping" };
+            cases.Add(shipping);
 
             return cases;
         }
