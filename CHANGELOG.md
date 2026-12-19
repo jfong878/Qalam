@@ -12,6 +12,10 @@ release feed at `latest.json` carries the same text as each entry here.
 - Pre-release identifiers (`1.1.0-alpha.1`) for internal iterations; the core
   integers move only when the batch is finished.
 
+## 1.0.36 — 2026-12-19
+
+Saved phrases and an offline phrasebook. Star a phrase from the main window, the popup, the grammar and lexicon cards, example lines, or the history and favorites menus. **Saved Phrases** lists each phrase with its original text, its meaning or translation, its source, and the date, with search, tag and folder filters, edit, delete, and JSON or CSV export and import. Each phrase opens a context panel with grammar from the local cache and example sentences from the local concordance. Review practice shows flashcards with spaced review on the same schedule as Study, and due study cards can join the queue. Nothing uses the network. Arabic text keeps its right-to-left display and diacritics, duplicate checks ignore diacritics and letter variants without changing the original, and the saved file is `phrases.json` in the Qalam user data folder so it survives updates. Study dates now load as local time.
+
 ## Unreleased
 
 Single-word lookups now show a local **Senses** card. Lane's *Arabic-English Lexicon*

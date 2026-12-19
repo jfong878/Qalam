@@ -95,6 +95,9 @@ namespace Qalam
                 return CharacterSelfTest.Run(output);
             }
 
+            if (args.Any(a => string.Equals(a, "--phrasetest", StringComparison.OrdinalIgnoreCase)))
+                return PhraseSelfTest.Run(args);
+
             if (args.Any(a => string.Equals(a, "--studytest", StringComparison.OrdinalIgnoreCase)))
             {
                 string output = Path.Combine(Paths.AppDir, "studytest.txt");
@@ -3311,6 +3314,9 @@ namespace Qalam
         private readonly Button _copyButton;
         private readonly Button _viewInAppButton;
         private readonly Button _charactersButton;
+        private readonly Button _starButton;
+        private readonly Button _savedButton;
+        private readonly Button _grammarStar;
         private readonly Border _synonymsPanel;
         private readonly TextBlock _synonyms;
         private readonly Border _grammarPanel;
@@ -3368,6 +3374,7 @@ namespace Qalam
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             StackPanel brand = new StackPanel();
             brand.Orientation = Orientation.Horizontal;
@@ -3413,6 +3420,15 @@ namespace Qalam
             Grid.SetColumn(meta, 1);
             header.Children.Add(meta);
 
+            _savedButton = Ui.SmallOutlineButton("\u2605 Saved", delegate { SavedPhrasesWindow.ShowWindow(); });
+            _savedButton.FontSize = 10.5;
+            _savedButton.Foreground = Ui.Muted;
+            _savedButton.Margin = new Thickness(0, 0, 6, 0);
+            _savedButton.VerticalAlignment = VerticalAlignment.Center;
+            _savedButton.ToolTip = "Open Saved Phrases and review";
+            Grid.SetColumn(_savedButton, 2);
+            header.Children.Add(_savedButton);
+
             _targetButton = Ui.SmallOutlineButton("EN", delegate { OpenTargetMenu(); });
             _targetButton.FontSize = 10.5;
             _targetButton.Padding = new Thickness(0);
@@ -3420,13 +3436,13 @@ namespace Qalam
             _targetButton.Margin = new Thickness(0, 0, 6, 0);
             _targetButton.VerticalAlignment = VerticalAlignment.Center;
             _targetButton.ToolTip = "Change the target language";
-            Grid.SetColumn(_targetButton, 2);
+            Grid.SetColumn(_targetButton, 3);
             header.Children.Add(_targetButton);
 
             _targetMenu = BuildTargetMenu();
 
             Button close = Ui.IconButton("\u2715", delegate { Hide(); });
-            Grid.SetColumn(close, 3);
+            Grid.SetColumn(close, 4);
             header.Children.Add(close);
             stack.Children.Add(header);
 
@@ -3556,8 +3572,19 @@ namespace Qalam
             _grammarPanel.Visibility = Visibility.Collapsed;
 
             StackPanel grammarStack = new StackPanel();
+            Grid grammarHeader = new Grid();
+            grammarHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grammarHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _grammarTitle = Ui.Label("GRAMMAR", 9.5, Ui.Gold, FontWeights.SemiBold);
-            grammarStack.Children.Add(_grammarTitle);
+            _grammarTitle.VerticalAlignment = VerticalAlignment.Center;
+            grammarHeader.Children.Add(_grammarTitle);
+            _grammarStar = Ui.SmallOutlineButton("\u2606", delegate { ToggleStarForCurrent("Grammar entry"); });
+            _grammarStar.FontSize = 10.5;
+            _grammarStar.Margin = new Thickness(8, 0, 0, 0);
+            _grammarStar.ToolTip = "Save this word to Saved Phrases";
+            Grid.SetColumn(_grammarStar, 1);
+            grammarHeader.Children.Add(_grammarStar);
+            grammarStack.Children.Add(grammarHeader);
             _grammarBody = Ui.Label("", 11.5, Ui.Bright, FontWeights.Normal);
             _grammarBody.TextWrapping = TextWrapping.Wrap;
             _grammarBody.LineHeight = 19;
@@ -3629,6 +3656,12 @@ namespace Qalam
             footerButtons.VerticalAlignment = VerticalAlignment.Center;
 
 
+            _starButton = Ui.SmallOutlineButton("\u2606 Star", delegate { ToggleStarForCurrent("Lookup"); });
+            _starButton.Margin = new Thickness(0, 0, 8, 0);
+            _starButton.ToolTip = "Save this phrase to Saved Phrases";
+            _starButton.IsEnabled = false;
+            footerButtons.Children.Add(_starButton);
+
             _viewInAppButton = Ui.SmallOutlineButton("View in App", delegate { OpenInApp(); });
             _viewInAppButton.Margin = new Thickness(0, 0, 8, 0);
             _viewInAppButton.IsEnabled = false;
@@ -3692,6 +3725,61 @@ namespace Qalam
             {
                 if (IsVisible) Dispatcher.BeginInvoke(new Action(PlaceNearCursor), DispatcherPriority.Loaded);
             };
+            PhraseStore.Changed += OnPhrasesChanged;
+        }
+
+        private void OnPhrasesChanged(object sender, EventArgs e)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(delegate { OnPhrasesChanged(sender, e); }));
+                return;
+            }
+            UpdateStarButtons();
+        }
+
+        private void ToggleStarForCurrent(string origin)
+        {
+            if (_currentResult == null || string.IsNullOrEmpty(_currentResult.SourceText) ||
+                string.IsNullOrEmpty(_currentResult.Translation) || _currentResult.TashkeelOnly) return;
+            SavedPhrase phrase;
+            bool nowStarred = PhraseStore.Toggle(_currentResult.SourceText, _currentResult.Translation,
+                _currentResult.Detected, _currentResult.Target, origin, out phrase);
+            if (_status != null)
+            {
+                _status.Text = nowStarred ? "Saved to phrases" : "Removed from saved phrases";
+                _status.Foreground = Ui.Muted;
+            }
+            UpdateStarButtons();
+        }
+
+        private void UpdateStarButtons()
+        {
+            bool hasPair = _currentResult != null && !_currentResult.TashkeelOnly &&
+                !string.IsNullOrEmpty(_currentResult.SourceText) &&
+                !string.IsNullOrEmpty(_currentResult.Translation);
+            bool saved = hasPair && PhraseStore.IsSaved(_currentResult.SourceText);
+            if (_starButton != null)
+            {
+                _starButton.Content = saved ? "\u2605 Saved" : "\u2606 Star";
+                _starButton.IsEnabled = hasPair;
+                _starButton.ToolTip = saved ? "Remove this phrase from Saved Phrases" : "Save this phrase to Saved Phrases";
+            }
+            if (_grammarStar != null)
+            {
+                _grammarStar.Content = saved ? "\u2605" : "\u2606";
+                _grammarStar.IsEnabled = hasPair;
+                _grammarStar.ToolTip = saved ? "Remove this word from Saved Phrases" : "Save this word to Saved Phrases";
+            }
+        }
+
+        private static string ExampleStarOrigin(ExamplePair pair)
+        {
+            if (pair == null) return "Example";
+            if (pair.FromConcordance)
+                return "Concordance \u00b7 " + (string.IsNullOrEmpty(pair.Origin) ? "Open corpus" : pair.Origin);
+            if (pair.FromPhrasebook) return "Phrasebook example";
+            return "Example";
         }
 
         private ContextMenu BuildTargetMenu()
@@ -3803,6 +3891,7 @@ namespace Qalam
             _cachedSynonyms.Clear();
             _cachedExamples.Clear();
             _cachedGrammar = null;
+            UpdateStarButtons();
             Present();
         }
 
@@ -3893,6 +3982,7 @@ namespace Qalam
             _cachedSynonyms.Clear();
             _cachedExamples.Clear();
             _cachedGrammar = null;
+            UpdateStarButtons();
             SpeechService.Prewarm(_translationText, _speechLang);
             Present();
         }
@@ -3994,6 +4084,7 @@ namespace Qalam
             _grammarBody.FlowDirection = FlowDirection.LeftToRight;
             _grammarBody.TextAlignment = TextAlignment.Left;
             _grammarPanel.Visibility = Visibility.Visible;
+            UpdateStarButtons();
             Present();
         }
 
@@ -4041,9 +4132,12 @@ namespace Qalam
                     if (!corpora.Contains(corpus)) corpora.Add(corpus);
                 }
                 else hasOnline = true;
-                StackPanel item = new StackPanel();
+                Grid item = new Grid();
                 item.Margin = new Thickness(0, i == 0 ? 8 : 10, 0, 0);
+                item.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                item.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+                StackPanel itemText = new StackPanel();
                 TextBlock source = Ui.Label(pair.Source, 11.5, Ui.Muted, FontWeights.Normal);
                 source.TextWrapping = TextWrapping.Wrap;
                 if (ArabicText.ContainsArabic(pair.Source))
@@ -4061,8 +4155,31 @@ namespace Qalam
                     target.TextAlignment = TextAlignment.Right;
                 }
 
-                item.Children.Add(source);
-                item.Children.Add(target);
+                itemText.Children.Add(source);
+                itemText.Children.Add(target);
+                Grid.SetColumn(itemText, 0);
+                item.Children.Add(itemText);
+
+                ExamplePair example = pair;
+                Button exampleStar = null;
+                exampleStar = Ui.SmallOutlineButton(PhraseStore.IsSaved(example.Source) ? "\u2605" : "\u2606", delegate
+                {
+                    string detected = _currentResult == null ? null : _currentResult.Detected;
+                    string targetLang = _currentResult == null ? null : _currentResult.Target;
+                    SavedPhrase savedPhrase;
+                    bool now = PhraseStore.Toggle(example.Source, example.Target, detected, targetLang,
+                        ExampleStarOrigin(example), out savedPhrase);
+                    if (exampleStar != null) exampleStar.Content = now ? "\u2605" : "\u2606";
+                    _status.Text = now ? "Saved example to phrases" : "Removed example from phrases";
+                    _status.Foreground = Ui.Muted;
+                    UpdateStarButtons();
+                });
+                exampleStar.FontSize = 11;
+                exampleStar.Margin = new Thickness(8, 0, 0, 0);
+                exampleStar.VerticalAlignment = VerticalAlignment.Top;
+                exampleStar.ToolTip = "Save this example to Saved Phrases";
+                Grid.SetColumn(exampleStar, 1);
+                item.Children.Add(exampleStar);
                 _examples.Children.Add(item);
             }
 
@@ -5045,6 +5162,20 @@ namespace Qalam
             study.Click += delegate { StudyWindow.ShowWindow(); };
             menu.Items.Add(study);
 
+            WinForms.ToolStripMenuItem savedPhrases = new WinForms.ToolStripMenuItem("Saved phrases\u2026");
+            savedPhrases.Click += delegate { SavedPhrasesWindow.ShowWindow(); };
+            menu.Items.Add(savedPhrases);
+
+            WinForms.ToolStripMenuItem starLast = new WinForms.ToolStripMenuItem("Star last result");
+            starLast.Click += delegate
+            {
+                if (_last == null) return;
+                SavedPhrase starred;
+                PhraseStore.Toggle(_last.SourceText, _last.Translation, _last.Detected, _last.Target, "Lookup", out starred);
+                Logger.Write("phrase toggled from tray");
+            };
+            menu.Items.Add(starLast);
+
             WinForms.ToolStripMenuItem mobile = new WinForms.ToolStripMenuItem("Mobile & web app");
             mobile.Click += delegate { ToggleMobile(); };
             menu.Items.Add(mobile);
@@ -5274,7 +5405,18 @@ namespace Qalam
                               (captured.Target == null ? "?" : captured.Target.ToUpperInvariant());
                 string label = pair + "  " + MenuLabel(captured.Source, 52);
                 WinForms.ToolStripMenuItem item = new WinForms.ToolStripMenuItem(label);
-                item.Click += delegate { ShowStoredEntry(captured, favorites ? "favorite" : "history"); };
+                WinForms.ToolStripMenuItem show = new WinForms.ToolStripMenuItem("Show");
+                show.Click += delegate { ShowStoredEntry(captured, favorites ? "favorite" : "history"); };
+                item.DropDownItems.Add(show);
+                WinForms.ToolStripMenuItem star = new WinForms.ToolStripMenuItem(
+                    PhraseStore.IsSaved(captured.Source) ? "Remove from Saved Phrases" : "Star to Saved Phrases");
+                star.Click += delegate
+                {
+                    SavedPhrase starred;
+                    PhraseStore.Toggle(captured.Source, captured.Translation, captured.Detected, captured.Target,
+                        favorites ? "Favorites" : "History", out starred);
+                };
+                item.DropDownItems.Add(star);
                 root.DropDownItems.Add(item);
             }
 

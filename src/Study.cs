@@ -231,6 +231,11 @@ namespace Qalam
                 foreach (StudyCard card in cards)
                 {
                     if (card.Ease <= 0) card.Ease = 2.5;
+                    // JavaScriptSerializer reads dates back with Kind=Utc while
+                    // scheduling compares against local DateTime.Now.
+                    if (card.Added.Kind == DateTimeKind.Utc) card.Added = card.Added.ToLocalTime();
+                    if (card.Due.Kind == DateTimeKind.Utc) card.Due = card.Due.ToLocalTime();
+                    if (card.Reviewed.Kind == DateTimeKind.Utc) card.Reviewed = card.Reviewed.ToLocalTime();
                     if (card.Due == default(DateTime)) card.Due = now;
                     if (card.Source == null) card.Source = "";
                     if (card.Translation == null) card.Translation = "";

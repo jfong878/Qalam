@@ -58,6 +58,9 @@ namespace Qalam
         private readonly Button _providerButton;
         private readonly Button _translateButton;
         private readonly Button _copyButton;
+        private readonly Button _starButton;
+        private readonly Button _grammarStar;
+        private readonly Button _lexiconStar;
         private readonly ContextMenu _targetMenu;
         private readonly ContextMenu _providerMenu;
         private readonly Button _themeButton;
@@ -464,6 +467,7 @@ namespace Qalam
             resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            resultHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             StackPanel resultHeading = new StackPanel();
             resultHeading.Orientation = Orientation.Horizontal;
@@ -497,13 +501,20 @@ namespace Qalam
             Grid.SetColumn(_langPair, 1);
             resultHeader.Children.Add(_langPair);
 
+            _starButton = Ui.SmallOutlineButton("\u2606 Star", delegate { ToggleStarForCurrent("Lookup"); });
+            _starButton.Margin = new Thickness(0, 0, 6, 0);
+            _starButton.ToolTip = "Save this phrase to Saved Phrases";
+            _starButton.IsEnabled = false;
+            Grid.SetColumn(_starButton, 2);
+            resultHeader.Children.Add(_starButton);
+
             Button study = Ui.SmallOutlineButton("Study", delegate { StudyCurrent(); });
             study.Margin = new Thickness(0, 0, 6, 0);
-            Grid.SetColumn(study, 2);
+            Grid.SetColumn(study, 3);
             resultHeader.Children.Add(study);
 
             _copyButton = Ui.SmallOutlineButton("Copy", delegate { CopyTranslation(); });
-            Grid.SetColumn(_copyButton, 3);
+            Grid.SetColumn(_copyButton, 4);
             resultHeader.Children.Add(_copyButton);
             resultStack.Children.Add(resultHeader);
 
@@ -616,8 +627,19 @@ namespace Qalam
             _grammarCard.Visibility = Visibility.Collapsed;
 
             StackPanel grammarStack = new StackPanel();
+            Grid grammarHeader = new Grid();
+            grammarHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grammarHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _grammarTitle = Ui.Label("GRAMMAR", 9.5, Ui.Gold, FontWeights.SemiBold);
-            grammarStack.Children.Add(_grammarTitle);
+            _grammarTitle.VerticalAlignment = VerticalAlignment.Center;
+            grammarHeader.Children.Add(_grammarTitle);
+            _grammarStar = Ui.SmallOutlineButton("\u2606", delegate { ToggleStarForCurrent("Grammar entry"); });
+            _grammarStar.FontSize = 10.5;
+            _grammarStar.Margin = new Thickness(8, 0, 0, 0);
+            _grammarStar.ToolTip = "Save this word to Saved Phrases";
+            Grid.SetColumn(_grammarStar, 1);
+            grammarHeader.Children.Add(_grammarStar);
+            grammarStack.Children.Add(grammarHeader);
             _grammarText = Ui.Label("", 12, Ui.Bright, FontWeights.Normal);
             _grammarText.TextWrapping = TextWrapping.Wrap;
             _grammarText.LineHeight = 20;
@@ -639,8 +661,19 @@ namespace Qalam
             _lexiconCard.Visibility = Visibility.Collapsed;
 
             StackPanel lexiconStack = new StackPanel();
+            Grid lexiconHeader = new Grid();
+            lexiconHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            lexiconHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _lexiconTitle = Ui.Label("SENSES", 9.5, Ui.Gold, FontWeights.SemiBold);
-            lexiconStack.Children.Add(_lexiconTitle);
+            _lexiconTitle.VerticalAlignment = VerticalAlignment.Center;
+            lexiconHeader.Children.Add(_lexiconTitle);
+            _lexiconStar = Ui.SmallOutlineButton("\u2606", delegate { ToggleStarForCurrent("Lexicon entry"); });
+            _lexiconStar.FontSize = 10.5;
+            _lexiconStar.Margin = new Thickness(8, 0, 0, 0);
+            _lexiconStar.ToolTip = "Save this word to Saved Phrases";
+            Grid.SetColumn(_lexiconStar, 1);
+            lexiconHeader.Children.Add(_lexiconStar);
+            lexiconStack.Children.Add(lexiconHeader);
             _lexiconText = Ui.Label("", 12, Ui.Bright, FontWeights.Normal);
             _lexiconText.TextWrapping = TextWrapping.Wrap;
             _lexiconText.LineHeight = 20;
@@ -663,6 +696,14 @@ namespace Qalam
             actionRow.Orientation = Orientation.Horizontal;
             actionRow.HorizontalAlignment = HorizontalAlignment.Left;
             actionRow.Margin = new Thickness(0, 10, 0, 0);
+
+            Button savedPhrases = Ui.SmallOutlineButton("Saved phrases", delegate
+            {
+                SavedPhrasesWindow.ShowWindow();
+            });
+            savedPhrases.Margin = new Thickness(0, 0, 8, 0);
+            savedPhrases.ToolTip = "Open Saved Phrases, local examples, and review";
+            actionRow.Children.Add(savedPhrases);
 
             Button report = Ui.SmallOutlineButton("Report a bug", delegate
             {
@@ -689,7 +730,56 @@ namespace Qalam
             UpdateTargetButton();
             UpdateProviderButton();
             UpdateThemeButton();
+            PhraseStore.Changed += OnPhrasesChanged;
             Loaded += delegate { FocusInput(); };
+        }
+
+        private void OnPhrasesChanged(object sender, EventArgs e)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(delegate { OnPhrasesChanged(sender, e); }));
+                return;
+            }
+            UpdateStarButtons();
+        }
+
+        private void ToggleStarForCurrent(string origin)
+        {
+            if (_currentResult == null || string.IsNullOrEmpty(_currentResult.SourceText) ||
+                string.IsNullOrEmpty(_currentResult.Translation)) return;
+            SavedPhrase phrase;
+            bool nowStarred = PhraseStore.Toggle(_currentResult.SourceText, _currentResult.Translation,
+                _currentResult.Detected, _currentResult.Target, origin, out phrase);
+            _status.Text = nowStarred ? "Saved to phrases." : "Removed from saved phrases.";
+            _status.Foreground = Ui.Muted;
+            UpdateStarButtons();
+        }
+
+        private void UpdateStarButtons()
+        {
+            bool hasPair = _currentResult != null &&
+                !string.IsNullOrEmpty(_currentResult.SourceText) &&
+                !string.IsNullOrEmpty(_currentResult.Translation);
+            bool saved = hasPair && PhraseStore.IsSaved(_currentResult.SourceText);
+            if (_starButton != null)
+            {
+                _starButton.Content = saved ? "\u2605 Saved" : "\u2606 Star";
+                _starButton.IsEnabled = hasPair;
+                _starButton.ToolTip = saved ? "Remove this phrase from Saved Phrases" : "Save this phrase to Saved Phrases";
+            }
+            if (_grammarStar != null)
+            {
+                _grammarStar.Content = saved ? "\u2605" : "\u2606";
+                _grammarStar.IsEnabled = hasPair;
+                _grammarStar.ToolTip = saved ? "Remove this word from Saved Phrases" : "Save this word to Saved Phrases";
+            }
+            if (_lexiconStar != null)
+            {
+                _lexiconStar.Content = saved ? "\u2605" : "\u2606";
+                _lexiconStar.IsEnabled = hasPair;
+                _lexiconStar.ToolTip = saved ? "Remove this word from Saved Phrases" : "Save this word to Saved Phrases";
+            }
         }
 
         public void ShowFromTray()
@@ -1862,6 +1952,7 @@ namespace Qalam
                 _status.Text = "";
                 _status.Foreground = Ui.Muted;
             }
+            UpdateStarButtons();
             ListenControl.ResetAll();
         }
 
@@ -1895,6 +1986,7 @@ namespace Qalam
             _translationSpeechLang = SpeechLanguage.Resolve(_translationSpeechText, result.Target);
             SpokenText.Render(_translation, _translationSpeechText, _translationSpeechLang);
             if (_translationListenButton != null) _translationListenButton.IsEnabled = !string.IsNullOrEmpty(_translationSpeechText) && !string.IsNullOrEmpty(_translationSpeechLang);
+            UpdateStarButtons();
             SpeechService.Prewarm(_translationSpeechText, _translationSpeechLang);
         }
         private void ShowCachedGrammar(string text, int request)

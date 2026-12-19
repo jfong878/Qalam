@@ -81,6 +81,8 @@ $cscArgs = @(
     (Join-Path $root 'src\CharacterWindow.cs')
     (Join-Path $root 'src\Study.cs')
     (Join-Path $root 'src\StudyWindow.cs')
+    (Join-Path $root 'src\Phrases.cs')
+    (Join-Path $root 'src\SavedPhrasesWindow.cs')
     (Join-Path $root 'src\Mobile.cs')
     (Join-Path $root 'src\Updates.cs')
     (Join-Path $root 'src\AssemblyInfo.cs')

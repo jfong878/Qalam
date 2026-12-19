@@ -1,0 +1,9 @@
+Qalam 1.0.36
+
+- New Saved Phrases view: star a phrase from the main window, the popup, the grammar and lexicon cards, example lines, and history or favorites; open it from the main window or the tray menu.
+- Saved Phrases lists each phrase with its original text, meaning or translation, source, and date. It includes search, tag and folder filters, edit, delete, and JSON and CSV export and import.
+- New offline review practice: flashcards with spaced review, using the same study schedule as Study. Due study cards can join the review queue.
+- New context panel for each saved phrase: grammar from the local cache and example sentences from the local concordance. Nothing uses the network.
+- Arabic text keeps right-to-left display and diacritics. Duplicate checks ignore diacritics and letter variants but keep the original text.
+- Saved phrases live in phrases.json in the Qalam user data folder, beside history.json and study.json, so they survive updates.
+- Study review dates now load as local time, so due cards appear at the right time.
