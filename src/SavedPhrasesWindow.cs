@@ -52,6 +52,8 @@ namespace Qalam
         private readonly TextBlock _reviewNote;
         private readonly TextBlock _reviewStatus;
         private readonly Button _revealButton;
+        private readonly Button _deleteReviewButton;
+        private readonly Button _clearReviewButton;
         private readonly StackPanel _gradeRow;
 
         private string _filterKey = "";
@@ -62,6 +64,7 @@ namespace Qalam
         private List<PhraseReviewItem> _reviewQueue;
         private int _reviewIndex;
         private PhraseReviewItem _reviewCurrent;
+        private int _reviewedCount;
 
         public SavedPhrasesWindow()
         {
@@ -259,9 +262,24 @@ namespace Qalam
 
             _revealButton = Ui.PrimaryButton("Reveal meaning", delegate { RevealReview(); });
             _revealButton.MinWidth = 150;
-            _revealButton.HorizontalAlignment = HorizontalAlignment.Left;
-            _revealButton.Margin = new Thickness(0, 12, 0, 0);
-            _reviewBody.Children.Add(_revealButton);
+            _revealButton.Margin = new Thickness(0, 0, 6, 0);
+
+            StackPanel reviewActions = new StackPanel();
+            reviewActions.Orientation = Orientation.Horizontal;
+            reviewActions.Margin = new Thickness(0, 12, 0, 0);
+            reviewActions.Children.Add(_revealButton);
+
+            _deleteReviewButton = Ui.SmallOutlineButton("Delete card", delegate { DeleteReviewCurrent(); });
+            _deleteReviewButton.Margin = new Thickness(0, 0, 6, 0);
+            _deleteReviewButton.VerticalAlignment = VerticalAlignment.Center;
+            _deleteReviewButton.ToolTip = "Delete this card from saved phrases or the study deck";
+            reviewActions.Children.Add(_deleteReviewButton);
+
+            _clearReviewButton = Ui.SmallOutlineButton("Delete all", delegate { DeleteAllReview(); });
+            _clearReviewButton.VerticalAlignment = VerticalAlignment.Center;
+            _clearReviewButton.ToolTip = "Delete every card in Review";
+            reviewActions.Children.Add(_clearReviewButton);
+            _reviewBody.Children.Add(reviewActions);
 
             _gradeRow = new StackPanel();
             _gradeRow.Orientation = Orientation.Horizontal;
@@ -947,6 +965,7 @@ namespace Qalam
         {
             _reviewQueue = PhraseReview.Queue(includeNotDue);
             _reviewIndex = 0;
+            _reviewedCount = 0;
             ShowReviewNext();
         }
 
@@ -998,10 +1017,10 @@ namespace Qalam
             StudyStats stats = PhraseStore.Stats();
             _stats.Text = stats.Total + " saved  \u00b7  " + PhraseReview.Queue(false).Count + " due";
 
-            if (_reviewIndex > 0 && _reviewQueue != null && _reviewIndex >= _reviewQueue.Count)
+            if (_reviewedCount > 0 && _reviewQueue != null && _reviewIndex >= _reviewQueue.Count)
             {
                 _reviewEmptyTitle.Text = "Session complete";
-                _reviewEmptyBody.Text = "You reviewed " + _reviewIndex + " card" + (_reviewIndex == 1 ? "" : "s") + ".";
+                _reviewEmptyBody.Text = "You reviewed " + _reviewedCount + " card" + (_reviewedCount == 1 ? "" : "s") + ".";
             }
             else if (StudyReviewTotal() == 0)
             {
@@ -1042,9 +1061,83 @@ namespace Qalam
             if (!_reviewRevealed || _reviewCurrent == null) return;
             if (_reviewCurrent.Phrase != null) PhraseStore.Grade(_reviewCurrent.Phrase, grade);
             else StudyStore.Grade(_reviewCurrent.Card, grade);
+            _reviewedCount++;
             _reviewIndex++;
             ShowReviewNext();
             UpdateStatsOnly();
+        }
+
+        private void DeleteReviewCurrent()
+        {
+            if (_reviewCurrent == null) return;
+            string message;
+            if (_reviewCurrent.Phrase != null)
+            {
+                SavedPhrase phrase = _reviewCurrent.Phrase;
+                PhraseStore.Remove(phrase.Id);
+                // A matching study.json card would otherwise come back to Review.
+                StudyStore.RemoveBySource(phrase.Source);
+                message = "Deleted phrase from saved phrases.";
+            }
+            else
+            {
+                StudyCard card = _reviewCurrent.Card;
+                bool removed = StudyStore.Remove(card.Source, card.Target);
+                message = removed ? "Deleted card from the study deck." : "Card was already removed.";
+            }
+            _status.Text = message;
+            _status.Foreground = Ui.Muted;
+            if (_reviewQueue != null && _reviewIndex >= 0 && _reviewIndex < _reviewQueue.Count)
+                _reviewQueue.RemoveAt(_reviewIndex);
+            else
+                _reviewIndex++;
+            ShowReviewNext();
+            UpdateStatsOnly();
+        }
+
+        private void DeleteAllReview()
+        {
+            List<PhraseReviewItem> all = PhraseReview.Queue(true);
+            if (all.Count == 0) return;
+            string message = "Delete all " + all.Count + " card" + (all.Count == 1 ? "" : "s") + " in Review?\n\n"
+                + "This removes every saved phrase with a meaning and every card in the study deck. It cannot be undone.";
+            MessageBoxResult answer = MessageBox.Show(this, message, "Delete all review cards",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+            int removed = DeleteAllReviewCore();
+            _status.Text = "Deleted " + removed + " review card" + (removed == 1 ? "" : "s") + ".";
+            _status.Foreground = Ui.Muted;
+        }
+
+        internal int DeleteAllReviewCore()
+        {
+            int cards = PhraseReview.Queue(true).Count;
+            PhraseStore.RemoveReviewPhrases();
+            StudyStore.Clear();
+            _reviewQueue = new List<PhraseReviewItem>();
+            _reviewIndex = 0;
+            _reviewedCount = 0;
+            _reviewAll = false;
+            ShowReviewNext();
+            if (cards > 0)
+            {
+                _reviewEmptyTitle.Text = "Review cleared";
+                _reviewEmptyBody.Text = "Deleted " + cards + " card" + (cards == 1 ? "" : "s")
+                    + ". Star a phrase with a meaning, or add a translation to Study, to start again.";
+                _reviewAllButton.Visibility = Visibility.Collapsed;
+            }
+            UpdateStatsOnly();
+            return cards;
+        }
+
+        internal string CurrentReviewSource
+        {
+            get { return _reviewCurrent == null ? "" : (_reviewCurrent.Source ?? ""); }
+        }
+
+        internal void DeleteReviewCurrentForTest()
+        {
+            DeleteReviewCurrent();
         }
 
         private void UpdateStatsOnly()

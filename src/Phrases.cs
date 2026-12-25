@@ -284,6 +284,24 @@ namespace Qalam
             }
         }
 
+        // Removes every saved phrase that appears in Review (those with a meaning).
+        // Phrases without a meaning are not review cards and stay in the list.
+        public static int RemoveReviewPhrases()
+        {
+            lock (Gate)
+            {
+                List<SavedPhrase> phrases = LoadUnlocked();
+                int removed = phrases.RemoveAll(delegate(SavedPhrase p)
+                {
+                    return p != null && !string.IsNullOrEmpty(p.Translation);
+                });
+                if (removed == 0) return 0;
+                SaveUnlocked(phrases);
+                Notify();
+                return removed;
+            }
+        }
+
         public static bool Update(string id, string source, string translation, List<string> tags, string folder, string note)
         {
             if (string.IsNullOrEmpty(id)) return false;
@@ -1312,6 +1330,74 @@ namespace Qalam
                     code = 1;
                     log.AppendLine("window_FAIL=" + ex);
                 }
+
+                // Delete from Review: saved phrase and linked study card stay gone after reload.
+                bool addedReviewTest = false;
+                SavedPhrase linkedDelete = PhraseStore.Add("Linked review phrase.", "Linked meaning.", "en", "ar", "Test", out addedReviewTest);
+                HistoryEntry linkedEntry = new HistoryEntry();
+                linkedEntry.Source = linkedDelete.Source;
+                linkedEntry.Translation = linkedDelete.Translation;
+                linkedEntry.Detected = linkedDelete.Detected;
+                linkedEntry.Target = linkedDelete.Target;
+                StudyStore.Add(linkedEntry);
+                PhraseStore.Remove(linkedDelete.Id);
+                StudyStore.RemoveBySource(linkedDelete.Source);
+                string diskPhrases = File.ReadAllText(PhraseStore.FilePath, Encoding.UTF8);
+                bool linkedGone = diskPhrases.IndexOf("Linked review phrase.", StringComparison.Ordinal) < 0;
+                foreach (StudyCard card in StudyStore.Load())
+                    if (string.Equals(card.Source, linkedDelete.Source, StringComparison.Ordinal)) linkedGone = false;
+                Check(log, ref code, "saved_phrase_delete_persisted",
+                    linkedGone && PhraseStore.FindBySource(linkedDelete.Source) == null);
+
+                // Delete a study deck card and confirm study.json no longer has it.
+                HistoryEntry studyDeleteEntry = new HistoryEntry();
+                studyDeleteEntry.Source = "Standalone study card.";
+                studyDeleteEntry.Translation = "Standalone meaning.";
+                studyDeleteEntry.Detected = "en";
+                studyDeleteEntry.Target = "ar";
+                StudyStore.Add(studyDeleteEntry);
+                bool studyRemoved = StudyStore.Remove(studyDeleteEntry.Source, studyDeleteEntry.Target);
+                bool studyGone = true;
+                foreach (StudyCard card in StudyStore.Load())
+                    if (string.Equals(card.Source, studyDeleteEntry.Source, StringComparison.Ordinal)) studyGone = false;
+                Check(log, ref code, "study_card_delete_persisted", studyRemoved && studyGone);
+
+                // Review window: single delete and delete all save to disk.
+                PhraseStore.Add("Review panel single delete.", "Meaning one.", "en", "ar", "Test", out addedReviewTest);
+                PhraseStore.Add("Review panel keep.", "Meaning two.", "en", "ar", "Test", out addedReviewTest);
+                PhraseStore.Add("Review panel no meaning.", "", "en", "ar", "Test", out addedReviewTest);
+                StudyStore.Clear();
+                HistoryEntry reviewCardEntry = new HistoryEntry();
+                reviewCardEntry.Source = "Review panel study card.";
+                reviewCardEntry.Translation = "Study card meaning.";
+                reviewCardEntry.Detected = "en";
+                reviewCardEntry.Target = "ar";
+                StudyStore.Add(reviewCardEntry);
+
+                SavedPhrasesWindow reviewWindow = new SavedPhrasesWindow();
+                reviewWindow.PrepareReviewForRender();
+                string firstReviewSource = reviewWindow.CurrentReviewSource;
+                reviewWindow.DeleteReviewCurrentForTest();
+                bool deletedInQueue = true;
+                foreach (PhraseReviewItem item in PhraseReview.Queue(true))
+                    if (string.Equals(item.Source, firstReviewSource, StringComparison.Ordinal)) deletedInQueue = false;
+                bool deletedInSaved = PhraseStore.FindBySource(firstReviewSource) == null;
+                bool deletedInStudy = true;
+                foreach (StudyCard card in StudyStore.Load())
+                    if (string.Equals(card.Source, firstReviewSource, StringComparison.Ordinal)) deletedInStudy = false;
+                log.AppendLine("review_delete_current=" + firstReviewSource);
+                Check(log, ref code, "review_delete_current_persisted",
+                    firstReviewSource.Length > 0 && deletedInQueue && deletedInSaved && deletedInStudy);
+
+                int reviewBeforeClear = PhraseReview.Queue(true).Count;
+                int reviewCleared = reviewWindow.DeleteAllReviewCore();
+                log.AppendLine("review_delete_all before=" + reviewBeforeClear + " cleared=" + reviewCleared);
+                Check(log, ref code, "review_delete_all_persisted",
+                    reviewBeforeClear > 0 && reviewCleared == reviewBeforeClear &&
+                    PhraseReview.Queue(true).Count == 0 &&
+                    PhraseStore.FindBySource("Review panel keep.") == null &&
+                    PhraseStore.FindBySource("Review panel no meaning.") != null &&
+                    StudyStore.Load().Count == 0);
             }
             catch (Exception ex)
             {

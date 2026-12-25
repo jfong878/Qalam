@@ -210,6 +210,41 @@ namespace Qalam
             }
         }
 
+        public static bool Remove(string source, string target)
+        {
+            if (string.IsNullOrEmpty(source)) return false;
+            lock (Gate)
+            {
+                List<StudyCard> cards = LoadUnlocked();
+                int removed = cards.RemoveAll(delegate(StudyCard card)
+                {
+                    return card != null &&
+                        string.Equals(card.Source, source, StringComparison.Ordinal) &&
+                        string.Equals(card.Target ?? "", target ?? "", StringComparison.Ordinal);
+                });
+                if (removed == 0) return false;
+                SaveUnlocked(cards);
+                return true;
+            }
+        }
+
+        public static int RemoveBySource(string source)
+        {
+            string key = PhraseText.NormalizeKey(source);
+            if (key.Length == 0) return 0;
+            lock (Gate)
+            {
+                List<StudyCard> cards = LoadUnlocked();
+                int removed = cards.RemoveAll(delegate(StudyCard card)
+                {
+                    return card != null &&
+                        string.Equals(PhraseText.NormalizeKey(card.Source), key, StringComparison.Ordinal);
+                });
+                if (removed > 0) SaveUnlocked(cards);
+                return removed;
+            }
+        }
+
         public static void Clear()
         {
             lock (Gate)

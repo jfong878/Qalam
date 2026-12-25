@@ -98,6 +98,9 @@ namespace Qalam
             if (args.Any(a => string.Equals(a, "--phrasetest", StringComparison.OrdinalIgnoreCase)))
                 return PhraseSelfTest.Run(args);
 
+            if (args.Any(a => string.Equals(a, "--audiotest", StringComparison.OrdinalIgnoreCase)))
+                return SpeechSelfTest.Run(args);
+
             if (args.Any(a => string.Equals(a, "--studytest", StringComparison.OrdinalIgnoreCase)))
             {
                 string output = Path.Combine(Paths.AppDir, "studytest.txt");
@@ -1805,6 +1808,79 @@ namespace Qalam
 
         public static bool Paused { get { return _paused; } }
         public static string ActiveText { get { return _activeText; } }
+
+        // True while audio is loading, playing, or paused. A prewarmed result
+        // counts as playing because WPF starts it when the speed is applied.
+        public static bool IsPlaying
+        {
+            get { return _playRequested || (_player != null && !_finished); }
+        }
+
+        // Ctrl + C + C calls this while audio is playing. It stops the player,
+        // releases the audio output, and resets the Listen buttons. Returns
+        // false when no audio is active so the shortcut can translate instead.
+        public static bool StopPlaying()
+        {
+            if (!IsPlaying) return false;
+            StopAndRelease();
+            ListenControl.ResetAll();
+            return true;
+        }
+
+        public static void StopAndRelease()
+        {
+            _generation++;
+            _prepareId++;
+            _seekId++;
+            MediaPlayer player = _player;
+            _player = null;
+            if (player != null)
+            {
+                try { player.Stop(); } catch { }
+                try { player.Close(); } catch { }
+            }
+            _paused = false;
+            _finished = true;
+            _playRequested = false;
+            _prepared = false;
+            _activeText = "";
+            _activeLanguage = "";
+            _chunkIndex = 0;
+            _chunks = new List<string>();
+            _pendingSeek = -1;
+        }
+
+        internal static bool HasPlayerForTest { get { return _player != null; } }
+
+        internal static double PositionForTest
+        {
+            get
+            {
+                try { return _player == null ? -1 : _player.Position.TotalMilliseconds; }
+                catch { return -1; }
+            }
+        }
+
+        // Test hook: play a local audio file through the same player path so
+        // the stop test does not need the network.
+        internal static void PlayLocalForTest(string file, string text, string language)
+        {
+            StopAndRelease();
+            _activeText = text ?? "";
+            _activeLanguage = SpeechLanguage.Normalize(language) ?? language ?? "";
+            _speed = 1.0;
+            _playRequested = false;
+            _prepared = false;
+            _paused = false;
+            _finished = false;
+            _chunks = new List<string>();
+            _chunkIndex = 0;
+            _chunkKey = "";
+            _chunkLanguage = _activeLanguage;
+            _pendingSeek = -1;
+            EnsurePlayer();
+            OpenChunk(file);
+        }
         public static string ActiveLanguage { get { return _activeLanguage; } }
         public static double Speed { get { return _speed; } }
 
@@ -4556,6 +4632,14 @@ namespace Qalam
         {
             try
             {
+                // Pressing Ctrl + C + C while translation audio is playing
+                // stops it instead of starting another translation.
+                if (SpeechService.StopPlaying())
+                {
+                    Logger.Write("tts stopped by Ctrl+C+C");
+                    return;
+                }
+
                 long now = DateTime.UtcNow.Ticks;
                 if (now - _lastTriggerTicks < TimeSpan.TicksPerMillisecond * 800) return;
                 _lastTriggerTicks = now;

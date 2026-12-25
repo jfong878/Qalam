@@ -1,0 +1,4 @@
+Qalam 1.0.37
+
+- Fix Saved phrases delete in Review: deleting a card now removes the saved phrase and its linked study card from disk, so it stays gone after reload. Deleting a Study deck card also saves to disk. Delete all in Review removes every saved phrase with a meaning and every study deck card, and keeps saved phrases without a meaning.
+- New: while translation audio is playing, press Ctrl + C + C to stop it at once. Playback is cancelled and the audio output is released, so the next translation's audio plays normally. When no audio is playing, Ctrl + C + C translates as before.

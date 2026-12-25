@@ -12,6 +12,12 @@ release feed at `latest.json` carries the same text as each entry here.
 - Pre-release identifiers (`1.1.0-alpha.1`) for internal iterations; the core
   integers move only when the batch is finished.
 
+## 1.0.37 — 2026-12-24
+
+Saved phrases delete fix: deleting a card in Review now removes the saved phrase and its linked study card from disk, so it stays gone after reload. Deleting a Study deck card also saves to disk. Delete all in Review removes every saved phrase with a meaning and every study deck card, and keeps saved phrases without a meaning.
+
+Audio stop fix: while translation audio is playing, including the audio that starts by itself after a result, Ctrl + C + C now stops it at once. Stopping cancels playback, closes the player, and releases the audio output so the next translation's audio plays normally. When no audio is playing, Ctrl + C + C still translates as before.
+
 ## 1.0.36 — 2026-12-19
 
 Saved phrases and an offline phrasebook. Star a phrase from the main window, the popup, the grammar and lexicon cards, example lines, or the history and favorites menus. **Saved Phrases** lists each phrase with its original text, its meaning or translation, its source, and the date, with search, tag and folder filters, edit, delete, and JSON or CSV export and import. Each phrase opens a context panel with grammar from the local cache and example sentences from the local concordance. Review practice shows flashcards with spaced review on the same schedule as Study, and due study cards can join the queue. Nothing uses the network. Arabic text keeps its right-to-left display and diacritics, duplicate checks ignore diacritics and letter variants without changing the original, and the saved file is `phrases.json` in the Qalam user data folder so it survives updates. Study dates now load as local time.

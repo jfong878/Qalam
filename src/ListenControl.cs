@@ -2,6 +2,8 @@
 // the next click will do, so the button never lies about its state.
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -231,6 +233,138 @@ namespace Qalam
             }
             if (cursor < text.Length)
                 block.Inlines.Add(new Run(text.Substring(cursor)));
+        }
+    }
+
+    internal static class SpeechSelfTest
+    {
+        public static int Run(string[] args)
+        {
+            string output = Arg(args, "--out");
+            if (string.IsNullOrEmpty(output)) output = Path.Combine(Paths.AppDir, "audiotest.txt");
+            StringBuilder log = new StringBuilder();
+            int code = 0;
+            string temp = Path.Combine(Path.GetTempPath(), "qalam-audio-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(temp);
+                string wav = Path.Combine(temp, "tone.wav");
+                WriteTone(wav, 3000);
+
+                string text = "Audio stop test sentence.";
+                Button button = new Button();
+                new ListenControl(button, delegate { return text; }, delegate { return "en"; });
+
+                Check(log, ref code, "idle_not_playing", !SpeechService.IsPlaying);
+                Check(log, ref code, "idle_stop_returns_false", !SpeechService.StopPlaying());
+
+                // First playback: same player path a translation result uses.
+                SpeechService.PlayLocalForTest(wav, text, "en");
+                Pump(1200);
+                double firstPos = SpeechService.PositionForTest;
+                log.AppendLine("play1 playing=" + SpeechService.IsPlaying + " pos=" + firstPos.ToString("0") +
+                    " player=" + SpeechService.HasPlayerForTest);
+                Check(log, ref code, "audio_playing", SpeechService.IsPlaying);
+                Check(log, ref code, "audio_advanced", firstPos > 100);
+                ListenControl.NotifyStarted();
+                Check(log, ref code, "button_shows_pause",
+                    string.Equals(button.Content as string, "Pause", StringComparison.Ordinal));
+
+                // Ctrl + C + C stop path: stop, release output, reset button.
+                bool stopped = SpeechService.StopPlaying();
+                log.AppendLine("stop returned=" + stopped + " playing=" + SpeechService.IsPlaying +
+                    " player=" + SpeechService.HasPlayerForTest + " button=" + button.Content);
+                Check(log, ref code, "stop_returns_true", stopped);
+                Check(log, ref code, "stop_not_playing", !SpeechService.IsPlaying);
+                Check(log, ref code, "stop_releases_player", !SpeechService.HasPlayerForTest);
+                Check(log, ref code, "stop_resets_button",
+                    string.Equals(button.Content as string, "Listen", StringComparison.Ordinal));
+
+                // The next translation's audio must play normally after a stop.
+                SpeechService.PlayLocalForTest(wav, "Second sentence.", "en");
+                Pump(1200);
+                double secondPos = SpeechService.PositionForTest;
+                log.AppendLine("play2 playing=" + SpeechService.IsPlaying + " pos=" + secondPos.ToString("0") +
+                    " player=" + SpeechService.HasPlayerForTest);
+                Check(log, ref code, "next_audio_plays",
+                    SpeechService.IsPlaying && SpeechService.HasPlayerForTest && secondPos > 100);
+                bool stoppedAgain = SpeechService.StopPlaying();
+                Check(log, ref code, "next_audio_stops",
+                    stoppedAgain && !SpeechService.IsPlaying && !SpeechService.HasPlayerForTest);
+            }
+            catch (Exception ex)
+            {
+                code = 1;
+                log.AppendLine("FAIL=" + ex);
+            }
+            finally
+            {
+                try { SpeechService.StopPlaying(); } catch { }
+                try { Directory.Delete(temp, true); } catch { }
+            }
+            log.AppendLine("result=" + (code == 0 ? "PASS" : "FAIL"));
+            string fullOutput = Path.GetFullPath(output);
+            string parent = Path.GetDirectoryName(fullOutput);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.WriteAllText(fullOutput, log.ToString(), Utf8.NoBom);
+            Console.WriteLine(log.ToString());
+            return code;
+        }
+
+        private static void WriteTone(string path, int milliseconds)
+        {
+            const int rate = 8000;
+            const int amplitude = 600;
+            int samples = rate * milliseconds / 1000;
+            using (FileStream stream = File.Create(path))
+            using (BinaryWriter writer = new BinaryWriter(stream))
+            {
+                int dataBytes = samples * 2;
+                writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+                writer.Write(36 + dataBytes);
+                writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                writer.Write(16);
+                writer.Write((short)1);
+                writer.Write((short)1);
+                writer.Write(rate);
+                writer.Write(rate * 2);
+                writer.Write((short)2);
+                writer.Write((short)16);
+                writer.Write(Encoding.ASCII.GetBytes("data"));
+                writer.Write(dataBytes);
+                for (int i = 0; i < samples; i++)
+                {
+                    double t = (double)i / rate;
+                    short value = (short)(Math.Sin(2.0 * Math.PI * 220.0 * t) * amplitude);
+                    writer.Write(value);
+                }
+            }
+        }
+
+        private static void Pump(int milliseconds)
+        {
+            System.Windows.Threading.DispatcherFrame frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(milliseconds);
+            timer.Tick += delegate { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+
+        private static void Check(StringBuilder log, ref int code, string name, bool ok)
+        {
+            log.AppendLine(name + "=" + (ok ? "ok" : "FAIL"));
+            if (!ok) code = 1;
+        }
+
+        private static string Arg(string[] args, string name)
+        {
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1];
+            }
+            return null;
         }
     }
 }
