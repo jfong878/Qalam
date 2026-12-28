@@ -25,15 +25,15 @@ project. It is the authoritative reference for all consonant spellings, article
 folding, Taa ul-Marbootah rules, long-vowel conventions, and technical term
 capitalization.
 
-**Source of truth:** `Maktabat-Abee-Ṣaaliḥ/TRANSLITERATION.md`
+**Source of truth:** `Maktabat-Abee-Ṣaaliḥ/aboo-saalih-transliteration.md`
 
 Every project that contains transliterated Arabic terms MUST carry a copy of this
-scheme in its own `TRANSLITERATION.md`. The copies are kept in sync by the
+scheme in its own `aboo-saalih-transliteration.md`. The copies are kept in sync by the
 transliteration guardrails gate (`tools/check-transliteration.cjs`, or
 `tools/check-transliteration.js` where a project ships that name), which is also
 copied to each project.
 
-### Key rules (summary — see TRANSLITERATION.md for full detail)
+### Key rules (summary — see aboo-saalih-transliteration.md for full detail)
 
 | Rule | Spelling | Reject |
 |------|----------|--------|
@@ -67,7 +67,16 @@ an Iḍāfah appears:
 | Context | Correct | Reject |
 |---------|---------|--------|
 | Nominative + article | `Ṣaḥeeḥ ul-Bukhaaree` | `Ṣaḥeeḥ al-Bukhaaree` |
+| Name's first article word (nominative name) | `Moosaa ul-Ḥajjaawee il-Ḥanbalee` · `Manṣoor ul-Bahootee` | `Moosaa il-Ḥajjaawee il-Ḥanbalee` · `Manṣoor il-Bahootee` |
 | Genitive adjective after Iḍāfah | `Ibn Rajab il-Ḥanbalee` | `Ibn Rajab al-Ḥanbalee` |
+
+A name's first article word takes the case vowel of the name before it. A
+standalone name such as `Moosaa` or `Manṣoor` is nominative, so its first
+article word is written `ul-`, never `il-` (owner ruling, 2026-12-25). `il-` is
+not the default for a name; it applies only where the word immediately before
+the article is genuinely genitive (a Muḍaaf Ilayh or a genitive adjective in
+that chain). That is why the trailing `il-Ḥanbalee` in `Moosaa ul-Ḥajjaawee
+il-Ḥanbalee` keeps `il-` while the first article word is `ul-`.
 
 `Ibn Rajab il-Ḥanbalee` follows `Ibn(u) Rajab(i)l-Ḥanbalee`: `Rajab` is
 genitive after `Ibn`, and its `i` glides into the article. Do not apply the
@@ -141,7 +150,7 @@ only Iḍāfah and standard Waṣl (non-conjunction) trigger the -at ending.
 ### For agents writing or editing content:
 
 1. **Before writing any transliterated Arabic term**, check it against the scheme in
-   `TRANSLITERATION.md`. If the term is not in the scheme, derive it by the consonant
+   `aboo-saalih-transliteration.md`. If the term is not in the scheme, derive it by the consonant
    and article-folding rules — do not invent spellings.
 2. **When adding or editing a file** that contains transliterated text, run the
    applicable check script after your edit:
@@ -176,7 +185,7 @@ only Iḍāfah and standard Waṣl (non-conjunction) trigger the -at ending.
 
 ## 6. Projects Currently Under This Policy
 
-| Project | Transliterated Arabic | TRANSLITERATION.md | TRANSLITERATION_GUARDRAILS.md | check-transliteration gate |
+| Project | Transliterated Arabic | aboo-saalih-transliteration.md | aboo-saalih-transliteration-guardrails.md | check-transliteration gate |
 |---------|-----------------------|--------------------|-------------------------------|----------------------------|
 | Maktabat-Abee-Ṣaaliḥ | ✓ | ✓ | ✓ | ✓ |
 | Anṣaar-us-Sunnah-International-Waqf | ✓ | ✓ | ✓ | ✓ |
@@ -196,7 +205,7 @@ this policy: if they ever add transliterated content, it must conform to the sch
   (`.js`, not `.cjs`). Every other project that ships it uses the `.cjs` name.
 - **yt-dlp** carries `TRANSLITERATION_AUDIT_D.md` and `MP3-AUDIT-RESULT.md`, which audit the
   Latin Arabic folder names and author attributions under `D:/AUDIO/MP3` against
-  `TRANSLITERATION.md`. Those names and authors must conform to the scheme. The yt-dlp
+  `aboo-saalih-transliteration.md`. Those names and authors must conform to the scheme. The yt-dlp
   codebase does not ship the gate, so its audit is run by hand with `mp3-audit.py` (which
   reads the authoritative MAP in `mutoon/copy-to-d.sh`) — hence the "—" in the tools column.
 
@@ -204,15 +213,15 @@ this policy: if they ever add transliterated content, it must conform to the sch
 
 To propagate a change to the transliteration scheme across all projects:
 
-1. Edit `Maktabat-Abee-Ṣaaliḥ/TRANSLITERATION.md` or
-   `Maktabat-Abee-Ṣaaliḥ/TRANSLITERATION_GUARDRAILS.md` (the source of truth).
+1. Edit `Maktabat-Abee-Ṣaaliḥ/aboo-saalih-transliteration.md` or
+   `Maktabat-Abee-Ṣaaliḥ/aboo-saalih-transliteration-guardrails.md` (the source of truth).
 2. Copy the change to every project that carries it, from the `Maktabat-Abee-Ṣaaliḥ`
    project:
    ```
    node tools/sync-transliteration-docs.mjs
    ```
-   The tool copies `TRANSLITERATION.md` to Anṣaar-us-Sunnah-International-Waqf, Qalam,
-   RizqAssess, yt-dlp and Tajdeed Initiative, and `TRANSLITERATION_GUARDRAILS.md` to
+   The tool copies `aboo-saalih-transliteration.md` to Anṣaar-us-Sunnah-International-Waqf, Qalam,
+   RizqAssess, yt-dlp and Tajdeed Initiative, and `aboo-saalih-transliteration-guardrails.md` to
    all five plus KernSifter and freebuff.
 3. Verify, writing nothing: `node tools/sync-transliteration-docs.mjs --check`
    It names every copy that drifted and exits non-zero.
@@ -220,7 +229,8 @@ To propagate a change to the transliteration scheme across all projects:
 ## 8. Glossary
 
 - **Muḍaaf**: a construct noun ("X of the Y") — the article after it drops Alif and
-  becomes `ul-` (or `il-` after Kasrah).
+  becomes `ul-` (or `il-` after Kasrah). A name's first article word takes `ul-`;
+  `il-` is not a default for a name.
 - **Iḍaafah**: the construct state itself.
 - **Waṣl**: the joining of words; the article loses its Alif in speech.
 - **Waqf**: pausing at the end of a word or phrase.

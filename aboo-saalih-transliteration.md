@@ -137,13 +137,23 @@ of `al-` is replaced by the case vowel of the preceding word.
 | Nasb — Accusative | `a` | Naṣr al-Islaam · Dars al-Manṭiq |
 | Jarr — Genitive | `i` | 'Ilm il-Bayaan · Ibn Rajab il-Ḥanbalee |
 
+**Name guardrail (owner ruling, 2026-12-25):** the first word of a name that
+takes the Alif Laam takes the case vowel of the name before it. A standalone
+name is nominative, so its first article word is written `ul-`, never `il-`:
+`Moosaa ul-Ḥajjaawee il-Ḥanbalee` (not `Moosaa il-Ḥajjaawee il-Ḥanbalee`) and
+`Manṣoor ul-Bahootee` (not `Manṣoor il-Bahootee`). `il-` is not a default for
+a name.
+
 **Iḍāfah guardrail:** the glide is not limited to the Muḍaaf noun itself; it
 also applies to a genitive adjective after the Muḍaaf Ilayh. `Ibn Rajab
 il-Ḥanbalee` follows `Ibn(u) Rajab(i)l-Ḥanbalee`: `Rajab` is genitive after
-`Ibn`, and its `i` glides into the article. Do not apply the glide at Waqf or
-where the article is not connected in Waṣl. Nor does it apply to the name
-`Ibn ul-Qayyim`: nothing stands before al-Qayyim to make it `il-` (owner,
-2026-12-16), so it keeps the plain `ul-`.
+`Ibn`, and its `i` glides into the article. That is also why the second word of
+`Moosaa ul-Ḥajjaawee il-Ḥanbalee` keeps `il-` (the Iḍāfah glide). `il-`
+applies only where the word immediately before the article is genuinely
+genitive (a Muḍaaf Ilayh or a genitive adjective in that chain). Do not apply
+the glide at Waqf or where the article is not connected in Waṣl. Nor does it
+apply to the name `Ibn ul-Qayyim`: nothing stands before al-Qayyim to make it
+`il-` (owner, 2026-12-16), so it keeps the plain `ul-`.
 
 Sun-letter glides merge into the assimilated letter itself — `Jawaab uṣ-Ṣaḥeeḥ`
 (never `Jawaab aṣ-Ṣaḥeeḥ`); moon letters simply take the glide on the Laam.
@@ -171,7 +181,9 @@ Note: Under Rule 4 (Rhyming Title Schemes), `Rabbaneeyah` freezes its open
 **2. Kasrah (Genitive) + Moon Letter Transition — `il-`**
 
 Rule: The final genitive `i` sound glides directly into the pronounced Laam of
-the Moon Letter using the lowercase `il-` prefix.
+the Moon Letter using the lowercase `il-` prefix. This `il-` applies only
+after a genuinely genitive word; it is not the default for a name — a name's
+first article word takes `ul-` (§4.1).
 
 | Arabic | Transliteration |
 |--------|---------------|

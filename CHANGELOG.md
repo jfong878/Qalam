@@ -12,6 +12,18 @@ release feed at `latest.json` carries the same text as each entry here.
 - Pre-release identifiers (`1.1.0-alpha.1`) for internal iterations; the core
   integers move only when the batch is finished.
 
+## 1.0.38 — 2026-12-28
+
+Muqatta'at letters: all 14 opening letter forms, covering the 30 Quran coordinate rows, now read as letter names in the Aboo Saalih scheme. For example, `طه` reads `Ṭaa' Haa'` and `يس` reads `Yaa' Seen`. Tashkeel leaves the bare openings unchanged. This uses the reader's coordinate table.
+
+Name capitalization: a vetted name lexicon keeps Allaah, prophets, people, places, and book titles capitalized in the middle of a line and after `wa` or `fa`. For example, `عيسى`, `خالدون`, `إبراهيم`, and `موسى` keep their capital letters mid-line. `ابن` now reads `Ibn`, and `بن` reads `bin`. Proper-name vocalization errors are also fixed.
+
+Tashkeel case endings: a controlled correction step fixes common Mishkal errors without changing marks the writer typed. `معلمة كبيرة` now reads `مُعَلِّمَةٌ كَبِيرَةٌ`, `يظن الظلام` reads `يَظُنُّ الظَّلَامَ`, and `الأعمال صالحة` reads `الْأَعْمَالُ صَالِحَةٌ`. The generic `جديد` fixup no longer drops tanween.
+
+Earlier audit fixes: Arabic romanization follows the writer's tashkeel. It handles tanween fath, hamza, Allaah forms, article joining, and marks in partly vocalized words. Common words and formulas get the right Tashkeel, and tanween spacing is repaired. The input limit is now 10,000 characters. The scheme docs were updated.
+
+Known limits: hidden subjects after kaana, noun role ambiguity after verbs (agent or object), and unmarked name case vowels are not guessed. Those need a full grammar engine and are left as written.
+
 ## 1.0.37 — 2026-12-24
 
 Saved phrases delete fix: deleting a card in Review now removes the saved phrase and its linked study card from disk, so it stays gone after reload. Deleting a Study deck card also saves to disk. Delete all in Review removes every saved phrase with a meaning and every study deck card, and keeps saved phrases without a meaning.

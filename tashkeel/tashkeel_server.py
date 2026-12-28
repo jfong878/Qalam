@@ -25,7 +25,7 @@ import unicodedata
 
 TRANSLIT_MARKS = set("ًٌٍَُِّْٰـ")
 
-MAX_CHARS = 5000
+MAX_CHARS = 10000
 HAN = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
 NO_SPACE_BEFORE = re.compile("\\s+([，。！？；：、,.!?;:)\\]】》」』”’])")
 NO_SPACE_AFTER = re.compile("([(\\[【《「『“‘])\\s+")
@@ -83,11 +83,18 @@ FIXUPS = {
     "ظلام": "ظَلَام",
     "للحياة": "لِلْحَيَاةِ",
     "الحديقة": "الْحَدِيقَة",
-    "جديد": "جَدِيد",
     "كانت": "كَانَتْ",
     "أصوله": "أُصُولِهِ",
     "قل": "قُلْ",
     "دون": "دُونَ",
+    "لله": "لِلَّهِ",
+    "اللهم": "اللَّهُمَّ",
+    "إبراهيم": "إِبْرَاهِيم",
+    "موسى": "مُوسَى",
+    "عيسى": "عِيسَى",
+    "خلدون": "خَلْدُونْ",
+    "أحمد": "أَحْمَدْ",
+    "إنجيل": "إِنْجِيلْ",
 }
 SHORT_TAIL = {"َ", "ُ", "ِ", "ً", "ٌ", "ٍ"}
 
@@ -105,6 +112,23 @@ PHRASES = [
     ("لا إله إلا الله", "لَا إِلَهَ إِلَّا اللَّهُ"),
     ("محمد رسول الله", "مُحَمَّدٌ رَسُولُ اللَّهِ"),
     ("السلام عليكم", "السَّلَامُ عَلَيْكُمُ"),
+    # Common formulas whose bare spelling gives Mishkal the wrong word or case.
+    ("إنما الأعمال بالنيات", "إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ"),
+    ("لا حول ولا قوة إلا بالله", "لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ"),
+    ("إنا لله وإنا إليه راجعون", "إِنَّا لِلَّهِ وَإِنَّا إِلَيْهِ رَاجِعُونَ"),
+    ("خيركم من تعلم القرآن وعلمه", "خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ"),
+    ("الدين النصيحة", "الدِّينُ النَّصِيحَةُ"),
+    ("الله أكبر", "اللَّهُ أَكْبَرُ"),
+    ("المرء مع من أحب", "الْمَرْءُ مَعَ مَنْ أَحَبَّ"),
+    ("أعوذ بالله من الشيطان الرجيم", "أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ"),
+    ("الله لا إله إلا هو", "اللَّهُ لَا إِلَهَ إِلَّا هُوَ"),
+    ("قل هو الله أحد", "قُلْ هُوَ اللَّهُ أَحَدٌ"),
+    ("والعصر إن الإنسان لفي خسر", "وَالْعَصْرِ إِنَّ الْإِنْسَانَ لَفِي خُسْرٍ"),
+    ("إن أكرمكم عند الله أتقاكم", "إِنَّ أَكْرَمَكُمْ عِنْدَ اللَّهِ أَتْقَاكُمْ"),
+    ("لا تأكلوا أموالكم بينكم بالباطل", "لَا تَأْكُلُوا أَمْوَالَكُمْ بَيْنَكُمْ بِالْبَاطِلِ"),
+    ("ولا تقتلوا أنفسكم", "وَلَا تَقْتُلُوا أَنْفُسَكُمْ"),
+    ("ورحمة الله", "وَرَحْمَةُ اللَّهِ"),
+    ("إقامة الصلاة", "إِقَامَةُ الصَّلَاةِ"),
     ("إن الله", "إِنَّ اللَّهَ"),
     ("غفور رحيم", "غَفُورٌ رَحِيمٌ"),
     ("هل يمكنك", "هَلْ يُمْكِنُكَ"),
@@ -205,8 +229,14 @@ def apply_fixups(text, original=None):
         if fixed is None:
             pieces.append(token)
             continue
-        tail = core[-1] if core and core[-1] in SHORT_TAIL else ""
-        if tail and fixed[-1] not in SHORT_TAIL and fixed[-1] != "ْ":
+        core_units = _clean_units(core)
+        fixed_units = _clean_units(fixed)
+        tail = ""
+        if core_units:
+            tail = next((mark for mark in core_units[-1][1] if mark in SHORT_TAIL), "")
+        fixed_marks = fixed_units[-1][1] if fixed_units else ""
+        if (tail and fixed_units and fixed_units[-1][0] not in ("ا", "ى", "و")
+                and not any(mark in SHORT_TAIL or mark == "ْ" for mark in fixed_marks)):
             fixed += tail
         pieces.append(prefix + core_prefix + fixed + suffix)
     return " ".join(pieces)
@@ -239,120 +269,131 @@ def _next_is_vowel(chars, index):
         return False
     return False
 
-def _word_letters(word):
-    chars = [c for c in word if c != "\u0640"]
-    # Removing the article leaves its sukun at the front of the body; the first
-    # letter after it is still word-initial.
-    while chars and chars[0] in TRANSLIT_MARKS:
-        chars.pop(0)
+def _word_letters_units(units, skip_first_shadda=False):
+    """Read letters grouped with their marks, never one raw mark at a time.
+
+    Mark order in copied Arabic text is not fixed: a shadda can come before or
+    after its vowel (نَبِيٌّ / نَبِيٌّ). Grouping the marks with their own letter
+    makes shadda, vowels, tanween and dagger alif independent of that order.
+    """
     out = []
-    skipping = False
-    for index, ch in enumerate(chars):
-        if skipping:
-            skipping = False
+    prev_marks = ""
+    prev_letter = ""
+    prev2_marks = ""
+    for index, (ch, marks) in enumerate(units):
+        if ch in TRANSLIT_MARKS:
             continue
-        if ch == "\u0651":
-            # Shaddah doubles the consonant itself, never the vowel after it.
-            spot = len(out) - 1
-            while spot >= 0 and out[spot] in VOWELS:
-                spot -= 1
-            if spot >= 0:
-                out.insert(spot, out[spot])
-            continue
-        if ch in SHORT_VOWELS:
-            out.append(SHORT_VOWELS[ch])
-            continue
-        if ch == "\u0652":
-            continue
-        if ch == "\u0670":
-            if out and out[-1] == "a":
-                out[-1] = "aa"
-            else:
-                out.append("aa")
-            continue
+        if index == 0 and skip_first_shadda and "ّ" in marks:
+            marks = marks.replace("ّ", "", 1)
         if ch == "ا":
-            # Tanween fath already supplies the alif: عَمَلًا is 'amalan, not
-            # 'amalana.
-            if index > 0 and chars[index - 1] == "ً":
-                continue
-            # The protective alif of a plural waaw is silent: قالوا is qaaloo,
-            # not qaaluaa.
-            if index >= 2 and chars[index - 1] == "و" and chars[index - 2] == "ُ":
-                continue
-            if index == 0:
-                # Hamzat wasl is not written. A following vowel mark supplies
-                # the sound; otherwise the default is kasra (اسم -> ism).
-                if index + 1 < len(chars) and chars[index + 1] in SHORT_VOWELS:
-                    continue
+            # Tanween fath already supplies the alif (عَمَلًا), and the
+            # protective alif of a plural waaw is silent (قالوا).
+            if prev_letter and "ً" in prev_marks:
+                pass
+            elif prev_letter == "و" and "ُ" in prev2_marks:
+                pass
+            elif index == 0:
+                # Hamzat wasl is not written. Its own vowel mark supplies the
+                # sound; otherwise the default is kasra (اسم -> ism).
+                if not any(mark in SHORT_VOWELS for mark in marks):
+                    out.append("i")
+            else:
+                if out and out[-1] == "a":
+                    out[-1] = "aa"
+                else:
+                    out.append("aa")
+        elif ch == "ٱ":
+            if index == 0 and not any(mark in SHORT_VOWELS for mark in marks):
                 out.append("i")
-                continue
-            # A bare alif after a consonant is the long vowel, whether or not
-            # the fatha before it was written (كتاب, أنا, الْأَعْمَال).
-            if out and out[-1] == "a":
-                out[-1] = "aa"
-            else:
-                out.append("aa")
-            continue
-        if ch == "ى":
-            if out and out[-1] == "a":
-                out[-1] = "aa"
-            else:
-                out.append("aa")
-            continue
-        if ch == "و":
-            if out and out[-1] == "u":
+        elif ch == "ى":
+            # Alif maqsura after tanween fath is its carrier (هُدًى -> hudan).
+            if not (prev_letter and "ً" in prev_marks):
+                if out and out[-1] == "a":
+                    out[-1] = "aa"
+                else:
+                    out.append("aa")
+        elif ch == "و":
+            if "ّ" in marks:
+                out.append("ww")
+            elif any(mark in SHORT_VOWELS for mark in marks):
+                # A waw with its own vowel is a consonant (هُوَ, سَوْفَ).
+                out.append("w")
+            elif out and out[-1] == "u":
                 out[-1] = "oo"
             else:
                 out.append("w")
-            continue
-        if ch == "ي":
-            if index + 1 < len(chars) and chars[index + 1] == "ّ":
-                # Nisbah yaa: the long i plus a geminate yaa, written -eey.
+        elif ch == "ي":
+            # Nisbah yaa before taa marbutah: long i plus geminate yaa (-eey).
+            nisbah = ("ّ" in marks and "ِ" in prev_marks
+                      and index + 1 < len(units) and units[index + 1][0] == "ة")
+            if nisbah:
                 if out and out[-1] == "i":
                     out.pop()
                 out.append("eey")
-                skipping = True
-                continue
-            if out and out[-1] == "i":
+            elif "ّ" in marks:
+                # Genuine geminate yaa (عَلَيَّ, نَبِيّ).
+                out.append("yy")
+            elif any(mark in SHORT_VOWELS for mark in marks):
+                # A yaa with its own vowel is a consonant (هِيَ, بِيَدِهِ).
+                out.append("y")
+            elif out and out[-1] == "i":
                 out[-1] = "ee"
             else:
                 out.append("y")
-            continue
-        if ch == "ة":
-            continue
-        if ch == "ء":
+        elif ch == "ة":
+            pass
+        elif ch == "ء":
             out.append("'")
-            continue
-        if ch in ("أ", "إ", "آ"):
+        elif ch in ("أ", "إ", "آ"):
             if index == 0:
-                # Word-initial hamza is not written; its vowel follows. A bare
-                # carrier (أيضًا, أنا) keeps the carrier's default vowel.
+                # Word-initial hamza is not written. Its vowel follows; a bare
+                # carrier keeps the carrier's default vowel.
                 if ch == "آ":
                     out.append("aa")
-                elif index + 1 >= len(chars) or chars[index + 1] not in SHORT_VOWELS:
+                elif not any(mark in SHORT_VOWELS or mark == "ّ" for mark in marks):
                     out.append("a" if ch == "أ" else "i")
-                continue
-            if index == len(chars) - 1:
-                out.append("'")
-                continue
-            # A hamza in the middle of a word is the glottal stop (Qur'aan,
-            # sa'akoonu); its own vowel mark follows this apostrophe.
-            out.append("'aa" if ch == "آ" else "'")
-            continue
-        if ch == "ؤ":
+            else:
+                # Medial/final hamza is the glottal stop; its vowel follows.
+                out.append("'aa" if ch == "آ" else "'")
+        elif ch in ("ؤ", "ئ"):
             out.append("'")
-            continue
-        if ch == "ئ":
-            out.append("'")
-            continue
-        out.append(TRANS_LETTERS.get(ch, ""))
+        elif ch in TRANS_LETTERS:
+            base = TRANS_LETTERS[ch]
+            out.append(base + base if "ّ" in marks else base)
+        if ch == "آ":
+            vowels = ""
+        elif ch in ("ا", "ى") and index > 0:
+            # A long vowel letter never carries a short vowel of its own.
+            vowels = ""
+        else:
+            vowels = marks.replace("ّ", "")
+        for mark in vowels:
+            if mark in SHORT_VOWELS:
+                out.append(SHORT_VOWELS[mark])
+        if "ٰ" in vowels:
+            if out and out[-1] == "a":
+                out[-1] = "aa"
+            else:
+                out.append("aa")
+        prev2_marks = prev_marks
+        prev_marks = marks
+        prev_letter = ch
     word_out = "".join(out)
     # A yaa that is the seat of a kasra gives one long ee, never i-ee.
     while "iee" in word_out:
         word_out = word_out.replace("iee", "ee")
     return word_out
 
+
+def _word_letters(word):
+    chars = [c for c in word if c != "\u0640"]
+    return _word_letters_units(_clean_units("".join(chars)))
+
+NO_PAUSE = {"huwa", "hiya", "anta", "anti", "nahnu", "ma'a"}
+
 def _pause(text):
+    if text in NO_PAUSE or text.endswith("yya"):
+        return text
     if not text.endswith(("aa", "ee", "oo")) and text[-1:] in ("u", "i", "a"):
         return text[:-1]
     return text
@@ -363,40 +404,164 @@ def _cap(text):
             return text[:index] + ch.upper() + text[index + 1:]
     return text
 
+
+# The 30 Muqaṭṭa'aat openings map to the same literal letter-name layouts as
+# the reader's coordinate table (aboo-saalih-transliteration.md §8). Surah 42
+# carries two rows: 42:1 حم and 42:2 عسق.
+MUQATTAAT = {
+    "الم": "Alif Laam Meem",
+    "المص": "Alif Laam Meem Ṣaad",
+    "الر": "Alif Laam Raa'",
+    "المر": "Alif Laam Meem Raa'",
+    "كهيعص": "Kaaf Haa' Yaa' 'Ayn Ṣaad",
+    "طه": "Ṭaa' Haa'",
+    "طسم": "Ṭaa' Seen Meem",
+    "طس": "Ṭaa' Seen",
+    "يس": "Yaa' Seen",
+    "ص": "Ṣaad",
+    "حم": "Ḥaa' Meem",
+    "عسق": "'Ayn Seen Qaaf",
+    "ق": "Qaaf",
+    "ن": "Noon",
+}
+
+# Proper names keep their capital wherever they appear. This is a vetted
+# lexicon; common adjectives that can also be names (صالح, كريم, ...) are not
+# forced uppercase without context, because a grammar engine is needed to tell
+# "a righteous man" from "Prophet Ṣaaliḥ".
+PROPER_NAMES = {
+    # Prophets, messengers, and their families.
+    "آدم", "إدريس", "نوح", "هود", "إبراهيم", "لوط", "إسماعيل", "إسحاق",
+    "يعقوب", "يوسف", "أيوب", "شعيب", "موسى", "هارون", "داود", "سليمان",
+    "إلياس", "اليسع", "يونس", "زكريا", "زكرياء", "يحيى", "عيسى", "محمد",
+    "أحمد", "المسيح", "مريم", "آمنة", "هاجر", "سارة", "خديجة", "عائشة",
+    "فاطمة", "زينب", "حفصة", "أسماء", "آسية",
+    # People named in the corpus and common companions / scholars.
+    "خالد", "خالدون", "عمر", "عثمان", "علي", "بلال", "سلمان", "صهيب",
+    "عمار", "طلحة", "حمزة", "عباس", "جعفر", "معاوية", "خلدون", "تيمية",
+    "أبو", "هريرة",
+    # Places.
+    "مكة", "المدينة", "يثرب", "مصر", "بغداد", "دمشق", "القدس", "فلسطين",
+    "سوريا", "العراق", "الحجاز", "اليمن", "الشام", "عرفات", "عرفة", "صفا",
+    "مروة", "الكعبة", "عدن", "حلب", "القاهرة", "الإسكندرية", "طيبة",
+    "الطائف", "جدة", "الرياض",
+    # Book titles (with or without the article).
+    "القرآن", "الإنجيل", "التوراة", "الزبور", "الفرقان",
+    "قرآن", "إنجيل", "توراة", "زبور", "فرقان",
+}
+
+
+def _starts_article(units):
+    # A word that begins with alif+lam is the article (الَّذِي has the lam's own
+    # shadda+fatha). After a b/l/k prefix, reject a real root word such as
+    # بالغ whose lam carries a plain short vowel.
+    if not (len(units) > 2 and units[0][0] == "ا" and units[1][0] == "ل"):
+        return False
+    if any(m in SHORT_VOWELS for m in units[0][1]):
+        return False
+    lam_marks = units[1][1]
+    return "ّ" in lam_marks or not any(m in SHORT_VOWELS for m in lam_marks)
+
+
+def _allah_translit(core):
+    """Read Allaah and its fixed attached-particle forms."""
+    units = _clean_units(core)
+    bare = "".join(unit[0] for unit in units)
+    forms = {
+        "الله": "Allaah",
+        "لله": "lillaah",
+        "بالله": "billaah",
+        "والله": "wallaah",
+        "فالله": "fallaah",
+        "تالله": "tallaah",
+        "كالله": "kallaah",
+        "ولله": "walillaah",
+        "وبالله": "wabillaah",
+        "فبالله": "fabillaah",
+        "فوالله": "fawallaah",
+        "اللهم": "Allaahumma",
+    }
+    if bare not in forms:
+        return None
+    base = forms[bare]
+    if bare in ("اللهم",):
+        return base
+    vowel = ""
+    if units:
+        for mark in units[-1][1]:
+            if mark in SHORT_VOWELS:
+                vowel = SHORT_VOWELS[mark]
+                break
+    return base + vowel
+
+
 def _translit_word(word, next_word, glide, at_start):
-    bare = "".join(ch for ch in word if ch not in TRANSLIT_MARKS)
+    _, core, _ = _split_punct(word)
+    if not core:
+        return ""
+    bare = "".join(ch for ch in core if ch not in TRANSLIT_MARKS)
     if not bare:
-        return word
+        return core
 
-    # The divine name does not take the article prefix: it is Allaah, not al-Laah.
-    if bare in ("الله", "لله"):
-        vowel = {"ُ": "u", "ِ": "i", "َ": "a"}.get(word[-1:], "")
-        return ("Allaah" if bare.startswith("ا") else "lillaah") + vowel
+    # Disjoint openings are recited letter by letter, never by the vowel loop.
+    if bare in MUQATTAAT:
+        return MUQATTAAT[bare]
+    # Ibn is a name connector, so it keeps its capital; bin stays lowercase.
+    if bare == "ابن":
+        return "Ibn"
+    if bare == "بن":
+        return "bin"
 
+    # The divine name and its fixed attached forms do not take the article
+    # prefix: Allaah, billaahi, wallaahi, Allaahumma.
+    allah = _allah_translit(core)
+    if allah is not None:
+        return allah
+
+    units = _clean_units(core)
     particle = ""
-    if len(bare) > 3 and bare[0] in ("و", "ف") and bare.startswith("ال", 1):
-        particle = "wa" if bare[0] == "و" else "fa"
-        word = word[1:]
-        while word and word[0] in TRANSLIT_MARKS:
-            word = word[1:]
-        bare = bare[1:]
-        glide = None
+    prefix_letter = ""
 
-    body_word = word
-    article = bare.startswith("ال") and len(bare) > 2
+    def _synthetic_article(rest):
+        # لِلْبَيْتِ drops the alif of the article: li + al-bayt.
+        if (len(rest) > 2 and rest[0][0] == "ل"
+                and rest[1][0] == "ل"
+                and "ّ" not in rest[1][1]
+                and not any(m in SHORT_VOWELS for m in rest[1][1])):
+            return [["ا", ""], rest[1]] + rest[2:]
+        return None
+
+    if len(units) > 3 and units[0][0] in ("و", "ف"):
+        rest = units[1:]
+        contracted = _synthetic_article(rest) if len(rest) > 2 and rest[0][0] == "ل" else None
+        if _starts_article(rest):
+            particle = "wa" if units[0][0] == "و" else "fa"
+            units = rest
+        elif len(rest) > 3 and rest[0][0] in ("ب", "ل", "ك") and _starts_article(rest[1:]):
+            particle = "wa" if units[0][0] == "و" else "fa"
+            prefix_letter = rest[0][0]
+            units = rest[1:]
+        elif contracted is not None:
+            particle = "wa" if units[0][0] == "و" else "fa"
+            prefix_letter = "ل"
+            units = contracted
+    if not particle and len(units) > 3 and units[0][0] in ("ب", "ل", "ك"):
+        if _starts_article(units[1:]):
+            prefix_letter = units[0][0]
+            units = units[1:]
+        elif units[0][0] == "ل":
+            contracted = _synthetic_article(units)
+            if contracted is not None and _starts_article(contracted):
+                prefix_letter = "ل"
+                units = contracted
+
+    article = _starts_article(units)
+    body_units = units[2:] if article else units
     if article:
-        removed = 0
-        kept = []
-        for ch in word:
-            if removed < 2 and ch in ("ا", "ل"):
-                removed += 1
-                continue
-            kept.append(ch)
-        body_word = "".join(kept)
-        if bare[2] in SUN_LETTERS:
-            body_word = body_word.replace("\u0651", "", 1)
-
-    rendered = _word_letters(body_word)
+        first = body_units[0][0] if body_units else ""
+        rendered = _word_letters_units(body_units, skip_first_shadda=(first in SUN_LETTERS))
+    else:
+        rendered = _word_letters_units(body_units)
     # A doubled initial i comes from the hamza plus its kasra: In, not iin.
     if rendered.startswith("ii") and len(rendered) > 2 and rendered[2] not in "aeiou":
         rendered = rendered[1:]
@@ -405,7 +570,8 @@ def _translit_word(word, next_word, glide, at_start):
     if rendered.endswith("'a") and bare.endswith(("ء", "أ", "إ", "ؤ", "ئ")):
         rendered = rendered[:-1]
 
-    # Taa ul-Marbootah: -ah in pause, -at before a word, -atu before a particle.
+    # Taa ul-Marbootah: -ah in pause, -at before an article or Ibn/bin.
+    # Before a parallel wa/fa the scheme keeps the open -ah.
     taa = ""
     if bare.endswith("ة"):
         vowel = ""
@@ -416,20 +582,29 @@ def _translit_word(word, next_word, glide, at_start):
                 break
         # The long alif already supplies the a of -ah / -at.
         long_a = rendered.endswith("a")
-        bare_next = "" if next_word is None else "".join(ch for ch in next_word if ch not in TRANSLIT_MARKS)
-        joins = next_word is not None and (bare_next.startswith("ال") or bare_next[:1] in ("و", "ف"))
+        next_core = "" if next_word is None else _split_punct(next_word)[1]
+        bare_next = "".join(ch for ch in next_core if ch not in TRANSLIT_MARKS)
+        joins = bool(bare_next) and (bare_next.startswith("ال") or bare_next in ("ابن", "بن", "ابنة", "بنت"))
         if not joins:
             taa = "h" if long_a else "ah"
         else:
             base = "t" if long_a else "at"
-            taa = base + vowel if bare_next[:1] in ("و", "ف") else base
+            taa = base
 
     if article:
         if not rendered:
-            return particle + bare + taa
-        first = bare[2]
+            return particle + prefix_letter + bare + taa
+        first = body_units[0][0] if body_units else ""
         tail = _cap(rendered) + taa
         letter = SUN_LETTERS[first] if first in SUN_LETTERS else "l"
+        if prefix_letter:
+            pfx = {"ب": "b", "ل": "l", "ك": "k"}[prefix_letter]
+            article_glide = "a" if prefix_letter == "ك" else "i"
+            if next_word is None:
+                tail = _pause(tail)
+            if particle:
+                return particle + pfx + article_glide + letter + "-" + tail
+            return pfx + article_glide + letter + "-" + tail
         if particle:
             if next_word is None and tail[-1:] in ("u", "i", "a"):
                 # Pause form: the particle phrase drops its case vowel.
@@ -442,6 +617,12 @@ def _translit_word(word, next_word, glide, at_start):
             return glide + letter + "-" + tail
         return ("A" if at_start else "a") + letter + "-" + tail
 
+    # Proper names keep their capital mid-line as well as at the start.
+    if bare in PROPER_NAMES:
+        rendered = _cap(rendered)
+    elif len(bare) > 1 and bare[0] in ("و", "ف") and bare[1:] in PROPER_NAMES:
+        if rendered.startswith(("wa", "fa")) and len(rendered) > 2:
+            rendered = rendered[:2] + _cap(rendered[2:])
     if next_word is None and not taa:
         # Pause form: a final short case vowel is not pronounced. The taa
         # ul-marbootah branch has already chosen its own pause ending.
@@ -460,7 +641,14 @@ def _repair_fusha(text):
     """
     pieces = []
     for token in text.split(" "):
-        if not token or any(ch in SHORT_VOWELS for ch in token):
+        if not token:
+            pieces.append(token)
+            continue
+        _, core, _ = _split_punct(token)
+        if NO_DIACRITICS.sub("", core) in MUQATTAAT:
+            pieces.append(token)
+            continue
+        if any(ch in SHORT_VOWELS for ch in token):
             pieces.append(token)
             continue
         out = []
@@ -517,14 +705,23 @@ def _clean_input(text):
     return "".join(ch for ch in text if ch not in INVISIBLE)
 
 def _restore_word_boundaries(text):
-    """Tanween is word-final, so a tanween followed by more letters means two
-    words were pasted without their space (أيضًاسَأَكُونُ)."""
-    text = re.sub(r"(\u064B\u0627)(?=[^\s])", r"\1 ", text)
-    text = re.sub(r"([\u064C\u064D])(?=[^\s])", r"\1 ", text)
+    """Tanween is word-final, so a tanween followed by a real letter means two
+    words were pasted without their space (أيضًاسَأَكُونُ).
+
+    A following haraka or shadda belongs to the same word (نَبِيٌّ), so it must
+    never split the word and leave an orphan mark for Mishkal.
+    """
+    letters = "\u0621-\u063A\u0641-\u064A"
+    text = re.sub(r"(\u064B\u0627)(?=[" + letters + r"])", r"\1 ", text)
+    text = re.sub(r"([\u064C\u064D])(?=[" + letters + r"])", r"\1 ", text)
     return text
 
 def _bare_words(text):
-    return ["".join(ch for ch in w if ch not in TRANSLIT_MARKS) for w in text.split(" ")]
+    words = []
+    for token in text.split(" "):
+        _, core, _ = _split_punct(token)
+        words.append("".join(ch for ch in core if ch not in TRANSLIT_MARKS))
+    return words
 
 def _vocalized_share(text):
     letters = 0
@@ -554,6 +751,23 @@ def _fix_article_hamza(text):
     return text.replace("الِا", "الاِ")
 
 
+def _mishkal_tashkeel(vocalizer, text):
+    """Read through Mishkal without letting one bad token kill the request."""
+    try:
+        return clean_output(vocalizer.tashkeel(text))
+    except Exception:
+        pieces = []
+        for token in text.split(" "):
+            if not token:
+                pieces.append(token)
+                continue
+            try:
+                pieces.append(clean_output(vocalizer.tashkeel(token)))
+            except Exception:
+                pieces.append(token)
+        return " ".join(pieces)
+
+
 def _voice_runs(text, vocalizer):
     """Vocalize bare runs only; used when Mishkal changes the word count."""
     pieces = []
@@ -562,22 +776,141 @@ def _voice_runs(text, vocalizer):
         has_letter = any("ء" <= ch <= "ي" for ch in token)
         if not has_letter or _writer_vocalized(token):
             if bare:
-                pieces.append(_fix_article_hamza(clean_output(vocalizer.tashkeel(" ".join(bare)))))
+                pieces.append(_fix_article_hamza(_mishkal_tashkeel(vocalizer, " ".join(bare))))
                 bare = []
             pieces.append(token)
             continue
         bare.append(token)
     if bare:
-        pieces.append(_fix_article_hamza(clean_output(vocalizer.tashkeel(" ".join(bare)))))
+        pieces.append(_fix_article_hamza(_mishkal_tashkeel(vocalizer, " ".join(bare))))
     return " ".join(pieces)
 
-def _voice(text, vocalizer):
-    """Only vocalize what the writer left bare.
+SHORT_OR_SUKUN = set(SHORT_VOWELS) | {"ْ"}
 
-    A word that already carries harakaat is the writer's own reading and keeps
-    it; re-vocalizing it would replace a correct shadda or case ending with
-    Mishkal's guess. Tanween alone does not make a word vocalized, because its
-    letters are still bare.
+
+def _letter_units(core):
+    """Split a word into [letter, marks] pairs; marks follow their letter."""
+    units = []
+    for ch in core:
+        if ch in TRANSLIT_MARKS and units:
+            units[-1][1] += ch
+        else:
+            units.append([ch, ""])
+    return units
+
+
+def _clean_units(core):
+    return [unit for unit in _letter_units(core) if unit[0] not in TRANSLIT_MARKS]
+
+
+LONG_VOWEL_LETTERS = {"ا", "ى"}
+
+
+def _missing_marks(text):
+    """True when a read word still has a consonant with no vowel or sukun."""
+    _, core, _ = _split_punct(text)
+    units = _clean_units(core)
+    prev_marks = ""
+    for index, (ch, marks) in enumerate(units):
+        if ch in LONG_VOWEL_LETTERS:
+            prev_marks = marks
+            continue
+        if index == 1 and ch == "ل" and units[0][0] == "ا":
+            # The article lam is silent before a sun letter; it needs no mark.
+            prev_marks = marks
+            continue
+        if ch == "و" and "ُ" in prev_marks:
+            prev_marks = marks
+            continue
+        if ch == "ي" and "ِ" in prev_marks and "ّ" not in marks:
+            prev_marks = marks
+            continue
+        if ch == "ء" and index == len(units) - 1:
+            prev_marks = marks
+            continue
+        if not any(mark in SHORT_OR_SUKUN or mark == "ّ" for mark in marks):
+            return True
+        prev_marks = marks
+    return False
+
+
+def _guess_marks(ch, index, last, prev_marks, g_marks, prev_letter=""):
+    """Return the marks the guess may add to a letter the writer left bare."""
+    if ch in LONG_VOWEL_LETTERS:
+        # A long alif or alif maqsura never takes a short vowel; Mishkal
+        # sometimes puts the fatha after the alif (خِلَاَلَ) instead of before.
+        return ""
+    if ch == "و" and "ُ" in prev_marks:
+        return ""
+    if ch == "ي" and "ِ" in prev_marks:
+        return ""
+    if index == last:
+        # A bare word end is the writer's pause: a guessed case vowel is not
+        # added. A sukun closes the word the writer left open (هم). A shadda
+        # is lexical (إنّ), and attached pronouns carry fixed final vowels
+        # (كتابه، كتابك); sound plurals and feminine plurals end in a lengthy
+        # stem letter. Fill those, but do not guess a bare noun's case ending.
+        if "ْ" in g_marks or "ّ" in g_marks:
+            return g_marks
+        if ch in ("ه", "ك") and any(m in SHORT_VOWELS for m in g_marks):
+            return g_marks
+        if ch == "ن" and prev_letter in ("و", "ي", "ا") and any(m in SHORT_VOWELS for m in g_marks):
+            return g_marks
+        if ch == "ت" and prev_letter == "ا" and any(m in SHORT_VOWELS for m in g_marks):
+            return g_marks
+        return ""
+    return g_marks
+
+
+def _merge_marks(written, guess):
+    """Keep the writer's own marks and fill their bare letters from the guess.
+
+    A partly vocalized word such as إيمانُهم or حناجرَهم is the writer's own
+    reading only where a mark is written. A letter left bare takes the short
+    vowel or sukun that Mishkal read, so neither the Tashkeel card nor the
+    transliteration loses the vowel inside the word or at its end. When the
+    two words do not have the same letters, nothing is returned and the
+    writer's word is kept as typed.
+    """
+    w_prefix, w_core, w_suffix = _split_punct(written)
+    _, g_core, _ = _split_punct(guess)
+    written_units = _letter_units(w_core)
+    guess_units = _letter_units(g_core)
+    if [unit[0] for unit in written_units] != [unit[0] for unit in guess_units]:
+        return None
+    out = []
+    prev_marks = ""
+    prev_letter = ""
+    last = len(written_units) - 1
+    for index, (w_unit, g_unit) in enumerate(zip(written_units, guess_units)):
+        ch, w_marks = w_unit
+        g_marks = g_unit[1]
+        if not w_marks:
+            marks = _guess_marks(ch, index, last, prev_marks, g_marks, prev_letter)
+        elif any(mark in SHORT_OR_SUKUN for mark in w_marks):
+            marks = w_marks
+        elif g_marks:
+            # The writer gave a shadda (or dagger alif) but no vowel: keep
+            # that mark and add the vowel Mishkal read.
+            extra = "".join(mark for mark in w_marks if mark not in g_marks)
+            marks = extra + g_marks
+        else:
+            marks = w_marks
+        out.append(ch + marks)
+        prev_marks = marks
+        prev_letter = ch
+    return w_prefix + "".join(out) + w_suffix
+
+
+def _voice(text, vocalizer):
+    """Only vocalize what the writer left bare, and complete partial words.
+
+    A word that carries harakaat on every letter it needs is the writer's own
+    reading and keeps it; re-vocalizing would replace a correct shadda or
+    case ending with Mishkal's guess. A word the writer marked only in part
+    (إيمانُهم, حناجرَهم) keeps those marks and takes the missing short vowels
+    and sukun from Mishkal, so no vowel is left out. Tanween alone does not
+    make a word vocalized, because its letters are still bare.
 
     Mishkal still sees the whole line, so the model keeps sentence context,
     and the writer's words are put back afterwards by position.
@@ -585,20 +918,376 @@ def _voice(text, vocalizer):
     source = text.split()
     if not source:
         return text
-    guessed = clean_output(vocalizer.tashkeel(" ".join(source))).split()
+    guessed = _mishkal_tashkeel(vocalizer, " ".join(source)).split()
     if len(guessed) != len(source):
         # A shifted guess must never replace the writer's own word.
         return _voice_runs(text, vocalizer)
     pieces = []
     for token, read in zip(source, guessed):
         has_letter = any("ء" <= ch <= "ي" for ch in token)
-        pieces.append(token if _writer_vocalized(token) or not has_letter
-                      else _fix_article_hamza(read))
+        if not has_letter:
+            pieces.append(token)
+        elif NO_DIACRITICS.sub("", _split_punct(token)[1]) in MUQATTAAT:
+            pieces.append(token)
+        elif not _writer_vocalized(token):
+            fixed = _fix_article_hamza(read)
+            if _missing_marks(fixed):
+                # Mishkal leaves a word bare when a stray mark confuses it
+                # (الطالبٌ). Read the bare spelling once more and fill the
+                # missing letters while keeping the writer's marks.
+                bare = NO_DIACRITICS.sub("", token)
+                retry = _fix_article_hamza(_mishkal_tashkeel(vocalizer, bare))
+                if retry and not _missing_marks(retry):
+                    filled = _merge_marks(token, retry)
+                    fixed = retry if filled is None else filled
+            pieces.append(fixed)
+        else:
+            filled = _merge_marks(token, _fix_article_hamza(read))
+            pieces.append(token if filled is None else filled)
     return " ".join(pieces)
+
+def _vowelled_hamza(text):
+    """Give a bare hamza below the alif (إ) its kasra.
+
+    Mishkal drops the kasra before a long yaa or alif (إيمان, إذا, إبراهيم),
+    which left the Tashkeel card with a bare hamza. In full tashkeel the hamza
+    below the alif always carries kasra.
+    """
+    out = []
+    for index, ch in enumerate(text):
+        out.append(ch)
+        if ch == "إ" and (index + 1 >= len(text) or text[index + 1] not in SHORT_OR_SUKUN):
+            out.append("ِ")
+    return "".join(out)
+
+def _vowelled_proclitics(text):
+    """Complete a bare conjunction waw/fa when the rest of the word is read.
+
+    Mishkal sometimes leaves the waw of ولَا, ومَا, وإِنَّا bare. A bare initial
+    و/ف before a word that already carries harakaat is the conjunction, and its
+    vowel is fatha.
+    """
+    pieces = []
+    for token in text.split(" "):
+        if not token:
+            pieces.append(token)
+            continue
+        prefix, core, suffix = _split_punct(token)
+        units = _clean_units(core)
+        if (units and units[0][0] in ("و", "ف") and not units[0][1]
+                and len(units) > 1
+                and any(any(m in SHORT_VOWELS or m == "ّ" for m in marks)
+                        for _, marks in units[1:])):
+            units[0][1] = "َ"
+            core = "".join(ch + marks for ch, marks in units)
+        pieces.append(prefix + core + suffix)
+    return " ".join(pieces)
+
+
+# --- Controlled case and tanween repair ---------------------------------
+# Mishkal guesses case from local patterns. These rules only repair readings
+# where the phrase itself gives the case (a nominal sentence, a preposition,
+# a known transitive verb), or where a vetted word list marks the role. The
+# writer's own final harakah always wins, and an unclear phrase is left alone.
+
+CASE_MARKS = {"u": "ُ", "un": "ٌ", "i": "ِ", "in": "ٍ", "a": "َ", "an": "ً"}
+VETTED_STEMS = {
+    "الظلام": "الظَّلَام",
+    "ظلام": "ظَلَام",
+    "معلمة": "مُعَلِّمَة",
+    "كبيرة": "كَبِيرَة",
+    "كبير": "كَبِير",
+    "طالبة": "طَالِبَة",
+    "مجتهدة": "مُجْتَهِدَة",
+    "كتاب": "كِتَاب",
+    "جديد": "جَدِيد",
+    "رجل": "رَجُل",
+    "صالح": "صَالِح",
+    "كريم": "كَرِيم",
+    "امرأة": "اِمْرَأَة",
+    "مدرسة": "مَدْرَسَة",
+    "صالحة": "صَالِحَة",
+    "كثيرة": "كَثِيرَة",
+    "جميلة": "جَمِيلَة",
+}
+ADJECTIVES = {
+    "كبير", "كبيرة", "صغير", "صغيرة", "جديد", "جديدة", "قديم", "قديمة",
+    "جميل", "جميلة", "قبيح", "قبيحة", "صالح", "صالحة", "طالح", "طالحة",
+    "كريم", "كريمة", "عظيم", "عظيمة", "قليل", "قليلة", "كثير", "كثيرة",
+    "سهل", "سهلة", "صعب", "صعبة", "مهم", "مهمة", "قوي", "قوية",
+    "ضعيف", "ضعيفة", "صحيح", "صحيحة", "خاطئ", "خاطئة", "حسن", "حسنة",
+    "سيئ", "سيئة", "طيب", "طيبة", "نظيف", "نظيفة", "وسخ", "وسخة",
+    "سريع", "سريعة", "بطيء", "بطيئة", "قريب", "قريبة", "بعيد", "بعيدة",
+    "طويل", "طويلة", "قصير", "قصيرة", "عريض", "عريضة", "ثقيل", "ثقيلة",
+    "خفيف", "خفيفة", "حار", "حارة", "بارد", "باردة", "حلو", "حلوة",
+    "غالي", "غالية", "رخيص", "رخيصة", "ذكي", "ذكية", "مجتهد", "مجتهدة",
+    "نشيط", "نشيطة", "كسول", "كسولة", "مؤدب", "مؤدبة", "مهذب", "مهذبة",
+    "أمين", "أمينة", "صادق", "صادقة", "كاذب", "كاذبة", "شجاع", "شجاعة",
+    "جبان", "جبانة", "غني", "غنية", "فقير", "فقيرة", "سعيد", "سعيدة",
+    "حزين", "حزينة", "غاضب", "غاضبة", "مريض", "مريضة", "سليم", "سليمة",
+    "ممكن", "ممكنة", "مستحيل", "مستحيلة", "واجب", "واجبة", "مفيد",
+    "مفيدة", "ضار", "ضارة", "نافع", "نافعة", "مشهور", "مشهورة", "معروف",
+    "معروفة", "مجهول", "مجهولة", "مفتوح", "مفتوحة", "مغلق", "مغلقة",
+    "أفضل", "أحسن", "أكبر", "أصغر", "أكثر", "أقل", "أهم", "أقوى",
+    "أضعف", "أجمل", "أطول", "أقصر", "أسرع", "أبطأ", "أقرب", "أبعد",
+}
+TRANSITIVE_VERBS = {
+    "يظن", "ظن", "يعرف", "عرف", "يحب", "أحب", "يقرأ", "قرأ", "يقرا",
+    "يكتب", "كتب", "يضرب", "ضرب", "يرى", "رأى", "يشاهد", "شاهد",
+    "يعطي", "أعطى", "يأخذ", "أخذ", "يترك", "ترك", "يجد", "وجد",
+    "يحمل", "حمل", "يضع", "وضع", "يفتح", "فتح", "يغلق", "أغلق",
+    "يزور", "زار", "يشكر", "شكر", "يطلب", "طلب", "يريد", "أراد",
+    "يدرس", "درس", "يشرح", "شرح", "يفهم", "فهم", "يعلم", "علّم",
+    "يجعل", "جعل", "يسمع", "سمع", "ينصر", "نصر", "يرسل", "أرسل",
+    "يشتري", "اشترى", "يختار", "اختار", "يقول", "قال", "يسأل", "سأل",
+    "يجيب", "أجاب", "يرد", "رد", "يكره", "كره", "يعتقد", "اعتقد",
+    "يحسب", "حسب", "ينسى", "نسي", "يتذكر", "تذكر", "يفقد", "فقد",
+    "يبني", "بنى", "يكسر", "كسر", "يصلح", "أصلح", "يغير", "غير",
+    "ينظف", "نظف", "يطبخ", "طبخ", "يلبس", "لبس", "يغسل", "غسل",
+    "يمسك", "أمسك", "يساعد", "ساعد", "يخدم", "خدم", "يحرس", "حرس",
+    "يدافع", "دافع", "يهاجم", "هاجم", "يقطع", "قطع", "يبيع", "باع",
+    "ينشر", "نشر", "يطبع", "طبع",
+    # Past forms with an attached subject pronoun.
+    "رأيت", "رأينا", "رأوا", "ظننت", "ظننا", "قرأت", "قرأنا", "قرأوا",
+    "كتبت", "كتبنا", "كتبوا", "سمعت", "سمعنا", "سمعوا", "شاهدت",
+    "شاهدنا", "شاهدوا", "أحببت", "أحبوا", "عرفت", "عرفنا", "عرفوا",
+    "فهمت", "فهمنا", "فهموا", "درست", "درسنا", "درسوا", "زرت", "زرنا",
+    "سألت", "سألنا", "سألوا", "أجبت", "أجبنا", "أجابوا", "طلبت",
+    "طلبنا", "طلبوا", "أردت", "أردنا", "أرادوا", "وجدت", "وجدنا",
+    "وجدوا", "تركت", "تركنا", "تركوا", "أخذت", "أخذنا", "أخذوا",
+    "أعطيت", "أعطينا", "أعطوا", "حملت", "حملنا", "حملوا", "وضعت",
+    "وضعنا", "وضعوا", "فتحت", "فتحنا", "فتحوا", "أغلقت", "أغلقنا",
+    "شكرت", "شكرنا", "شكروا", "استخدمت", "استخدمنا", "استخدموا",
+    "اشتريت", "اشترينا", "اشتروا", "اخترت", "اخترنا", "اختاروا",
+    "قلت", "قلنا", "قالوا", "ساعدت", "ساعدنا", "ساعدوا",
+}
+INTRANSITIVE_VERBS = {
+    "جاء", "جاءت", "يجيء", "ذهب", "ذهبت", "يذهب", "خرج", "خرجت", "يخرج",
+    "دخل", "دخلت", "يدخل", "وصل", "وصلت", "يصل", "رجع", "رجعت", "يرجع",
+    "جلس", "جلست", "يجلس", "نام", "نامت", "ينام", "قام", "قامت", "يقوم",
+    "ضحك", "ضحكت", "يضحك", "بكى", "بكت", "يبكي", "فرح", "فرحت", "يفرح",
+    "حزن", "حزنت", "يحزن", "سار", "سارت", "يسير", "طار", "طارت", "يطير",
+    "مات", "ماتت", "يموت", "عاش", "عاشت", "يعيش", "ابتسم", "ابتسمت",
+    "يبتسم", "نزل", "نزلت", "ينزل", "صعد", "صعدت", "يصعد", "وقف",
+    "وقفت", "يقف", "ركض", "ركضت", "يركض", "مشى", "مشت", "يمشي",
+    "سبح", "سبحت", "يسبح", "استيقظ", "استيقظت", "يستيقظ", "ولد",
+    "ولدت", "يولد", "كبر", "كبرت", "يكبر",
+}
+# Auxiliaries can take either a hidden subject or an overt one, so a following
+# noun + adjective is ambiguous; leave Mishkal's reading alone.
+AMBIGUOUS_VERBS = {
+    "كان", "كانت", "يكون", "ليس", "ليست", "أصبح", "أصبحت", "يصبح",
+    "أمسى", "أمست", "ظل", "ظلت", "يظل", "بات", "باتت", "صار", "صارت",
+    "يصير", "إن", "أن", "كأن", "لكن", "ليت", "لعل",
+}
+DEMONSTRATIVES = {
+    "هذا", "هذه", "هذان", "هاتان", "هؤلاء", "ذلك", "تلك", "أولئك",
+}
+PRONOUNS = {
+    "هو", "هي", "هما", "هم", "هن", "أنا", "نحن", "أنت", "أنتما",
+    "أنتم", "أنتن",
+}
+EXTRA_PREPOSITIONS = {
+    "عند", "بين", "داخل", "خارج", "تحت", "فوق", "حول", "ضد", "دون",
+    "غير", "مثل", "خلال", "منذ", "حتى", "قبل", "بعد", "مع",
+}
+FUNCTION_WORDS = PREPOSITIONS | EXTRA_PREPOSITIONS | DEMONSTRATIVES | PRONOUNS
+# A transitive verb with one definite noun has an object reading when the noun
+# is in this vetted inanimate list. Other nouns (الرجل, الطالب) can be the
+# subject, so the rule leaves them alone instead of guessing.
+INANIMATE_NOUNS = {
+    "الظلام", "الدرس", "الكتاب", "القمر", "الماء", "الطعام", "الباب",
+    "البيت", "الطريق", "الشمس", "النور", "الليل", "النهار", "المطر",
+    "الثلج", "الهواء", "التراب", "الحجر", "الشجر", "الزهر", "السماء",
+    "الأرض", "السيارة", "الحقيبة", "الورقة", "القلم", "الكرسي",
+    "الطاولة", "الغرفة", "المدرسة", "المسجد", "السوق", "المدينة",
+    "القرية", "الشارع", "الجدار", "النافذة", "البحر", "النهر", "الجبل",
+    "الصوت", "الكلام", "الخبر", "الرسالة", "الصورة", "الفيلم", "اللعبة",
+    "الثوب", "الحذاء", "الخبز", "الفاكهة", "اللحم", "الحليب", "القهوة",
+    "الشاي", "السكر", "الملح",
+}
+# In a two-noun clause after a transitive verb, the first noun is the known
+# agent and the second is the object.
+AGENT_NOUNS = {
+    "الرجل", "الطالب", "الطالبة", "المعلم", "المعلمة", "المرأة", "الولد",
+    "البنت", "الطفل", "الطبيب", "المهندس", "التاجر", "العامل", "الإمام",
+    "الشيخ", "الأستاذ", "الأستاذة", "الإنسان", "المسلم", "المؤمن",
+    "القارئ", "الكاتب", "العالم", "الأم", "الأب", "الأخ", "الأخت",
+}
+
+
+def _is_definite_bare(bare):
+    if not bare:
+        return False
+    if bare.startswith("ال"):
+        return True
+    if bare in PROPER_NAMES or bare in DEMONSTRATIVES or bare in PRONOUNS:
+        return True
+    if bare in ("الله", "اللهم"):
+        return True
+    return len(bare) > 2 and bare.endswith(
+        ("هم", "هن", "هما", "كم", "كن", "ها", "نا", "ه", "ك", "ي")
+    )
+
+
+def _is_indefinite_noun(bare):
+    if not bare or bare in MUQATTAAT or _is_definite_bare(bare):
+        return False
+    if bare in FUNCTION_WORDS or bare in ADJECTIVES:
+        return False
+    if bare in TRANSITIVE_VERBS or bare in INTRANSITIVE_VERBS or bare in AMBIGUOUS_VERBS:
+        return False
+    return True
+
+
+def _source_final_marked(source_token):
+    _, core, _ = _split_punct(source_token)
+    if not core:
+        return True
+    units = _clean_units(core)
+    if not units:
+        return True
+    if any(mark in SHORT_TAIL or mark == "ْ" for mark in units[-1][1]):
+        return True
+    if (units[-1][0] in ("ا", "ى") and len(units) > 1
+            and any(mark in ("ً", "ٌ", "ٍ") for mark in units[-2][1])):
+        return True
+    return False
+
+
+def _strip_case_end(core):
+    units = _clean_units(core)
+    if not units:
+        return core
+    if (units[-1][0] == "ا" and len(units) > 1 and "ً" in units[-2][1]):
+        units = units[:-1]
+        units[-1][1] = units[-1][1].replace("ً", "")
+    else:
+        units[-1][1] = "".join(
+            mark for mark in units[-1][1]
+            if mark not in SHORT_TAIL and mark != "ْ"
+        )
+    return "".join(ch + marks for ch, marks in units)
+
+
+def _set_token_case(token, source_token, case):
+    prefix, core, suffix = _split_punct(token)
+    if not core or _source_final_marked(source_token):
+        return token
+    src_core = _split_punct(source_token)[1]
+    src_bare = NO_DIACRITICS.sub("", src_core)
+    if (src_bare in VETTED_STEMS
+            and not any(ch in SHORT_TAIL or ch in WRITER_MARKS for ch in src_core)):
+        base = VETTED_STEMS[src_bare]
+    else:
+        base = _strip_case_end(core)
+    if not base or base[-1] in ("ا", "و", "ى", "ي"):
+        return token
+    if case == "an":
+        if base[-1] in ("ة", "ء", "أ", "إ", "ؤ", "ئ"):
+            return prefix + base + "ً" + suffix
+        return prefix + base + "ً" + "ا" + suffix
+    mark = CASE_MARKS.get(case)
+    if not mark:
+        return token
+    return prefix + base + mark + suffix
+
+
+def _is_clause_boundary(suffix):
+    return bool(suffix) and any(ch in "،؛.؟!:" for ch in suffix)
+
+
+def _correct_case(text, original=None):
+    tokens = text.split(" ")
+    if not original:
+        return text
+    source = original.split(" ")
+    if len(source) != len(tokens):
+        return text
+    parts = [_split_punct(token) for token in tokens]
+    bares = [NO_DIACRITICS.sub("", core) for _, core, _ in parts]
+    sources = [_split_punct(token)[1] for token in source]
+    n = len(tokens)
+    i = 0
+    while i < n:
+        at_start = i == 0 or _is_clause_boundary(parts[i - 1][2])
+        bare = bares[i]
+        # Pattern 1: definite mubtada + indefinite khabar/adjective.
+        if (at_start and _is_definite_bare(bare)
+                and i + 1 < n and bares[i + 1] in ADJECTIVES
+                and not _is_definite_bare(bares[i + 1])):
+            updated = _set_token_case(tokens[i + 1], source[i + 1], "un")
+            if updated != tokens[i + 1]:
+                tokens[i + 1] = updated
+                parts[i + 1] = _split_punct(updated)
+                bares[i + 1] = NO_DIACRITICS.sub("", parts[i + 1][1])
+            i += 2
+            continue
+        # Pattern 2: indefinite noun + matching indefinite adjective. The case
+        # comes from the phrase context; an unknown context is left untouched.
+        if (_is_indefinite_noun(bare)
+                and i + 1 < n and bares[i + 1] in ADJECTIVES
+                and not _is_definite_bare(bares[i + 1])):
+            case = None
+            if at_start:
+                case = "un"
+            else:
+                prev = bares[i - 1]
+                if prev in DEMONSTRATIVES or prev in PRONOUNS:
+                    case = "un"
+                elif prev in PREPOSITIONS or prev in EXTRA_PREPOSITIONS:
+                    case = "in"
+                elif prev in TRANSITIVE_VERBS:
+                    case = "an"
+                elif prev in INTRANSITIVE_VERBS:
+                    case = "un"
+            if (case is not None
+                    and not _source_final_marked(sources[i])
+                    and not _source_final_marked(sources[i + 1])):
+                first = _set_token_case(tokens[i], source[i], case)
+                second = _set_token_case(tokens[i + 1], source[i + 1], case)
+                tokens[i], tokens[i + 1] = first, second
+                parts[i] = _split_punct(first)
+                parts[i + 1] = _split_punct(second)
+                bares[i] = NO_DIACRITICS.sub("", parts[i][1])
+                bares[i + 1] = NO_DIACRITICS.sub("", parts[i + 1][1])
+                i += 2
+                continue
+        # Pattern 3: transitive verb + definite agent + definite object.
+        if (at_start and bare in TRANSITIVE_VERBS and i + 2 < n
+                and bares[i + 1] in AGENT_NOUNS
+                and _is_definite_bare(bares[i + 2])
+                and (i + 3 == n or _is_clause_boundary(parts[i + 2][2]))):
+            updated = _set_token_case(tokens[i + 2], source[i + 2], "a")
+            if updated != tokens[i + 2]:
+                tokens[i + 2] = updated
+                parts[i + 2] = _split_punct(updated)
+                bares[i + 2] = NO_DIACRITICS.sub("", parts[i + 2][1])
+            i += 3
+            continue
+        # Pattern 4: transitive verb + one definite inanimate object.
+        if (at_start and bare in TRANSITIVE_VERBS
+                and i + 1 < n and i + 2 == n
+                and bares[i + 1] in INANIMATE_NOUNS):
+            updated = _set_token_case(tokens[i + 1], source[i + 1], "a")
+            if updated != tokens[i + 1]:
+                tokens[i + 1] = updated
+                parts[i + 1] = _split_punct(updated)
+                bares[i + 1] = NO_DIACRITICS.sub("", parts[i + 1][1])
+            i += 2
+            continue
+        i += 1
+    return " ".join(tokens)
+
 
 def _vocalize(text, vocalizer):
     source_text = " ".join(_restore_word_boundaries(text).split())
-    vocalized = _repair_fusha(apply_phrases(apply_fixups(_voice(source_text, vocalizer), source_text)))
+    vocalized = apply_fixups(_voice(source_text, vocalizer), source_text)
+    vocalized = _correct_case(vocalized, source_text)
+    vocalized = apply_phrases(_vowelled_proclitics(vocalized))
+    vocalized = _repair_fusha(vocalized)
+    vocalized = _vowelled_hamza(vocalized)
+    vocalized = _fix_article_hamza(vocalized)
     # Mishkal separates Arabic punctuation from the word before it; close that
     # gap so the card and the TEXT box show الْأَحْكَامِ، rather than الْأَحْكَامِ ،.
     return source_text, re.sub(r"[ \t]+([،؛؟])", r"\1", vocalized)
@@ -692,6 +1381,92 @@ TRANSLIT_CASES = [
     ("يَظُنُّ الظَّلَامَ", "YadHunnu udH-DHalaam"),
     ("مُعَلِّمَةٌ كَبِيرَةٌ", "Mu'allimah kabeerah"),
     ("قَالُوا ذَهَبُوا", "Qaaloo dhahaboo"),
+    # Shadda and vowel mark order, geminate yaa, consonantal waw/yaa.
+    ("قُوَّةٌ", "Quwwah"),
+    ("عَلَيَّ", "'Alayya"),
+    ("عَلَيَّ أَنْ أَذْهَبَ", "'Alayya an adhhab"),
+    ("النَّبِيُّ مُحَمَّدٌ", "An-Nabiyyu Muḥammadun"),
+    ("نَبِيٌّ", "Nabiyyun"),
+    ("نَبِيٌّ", "Nabiyyun"),
+    ("اللُّغَةُ الْعَرَبِيَّةُ", "Al-Lughat ul-'Arabeeyah"),
+    ("هُوَ", "Huwa"),
+    ("هِيَ", "Hiya"),
+    ("هُوَ اللَّهُ أَحَدٌ", "Huwa Allaah aḥadun"),
+    ("بِيَدِهِ", "Biyadih"),
+    ("خَوْفٌ", "Khawfun"),
+    ("يَوْمٌ", "Yawmun"),
+    # Tanween + alif/alif maqsura, and long vowels.
+    ("هُدًى", "Hudan"),
+    ("عَلَى هُدًى", "'Alaa hudan"),
+    ("قَالُوا", "Qaaloo"),
+    ("مُوسَى", "Moosaa"),
+    ("مُصْطَفَى", "Muṣṭafaa"),
+    # Hamza forms and initial hamza.
+    ("سَأَلَ", "Sa'al"),
+    ("قُرْآنٌ", "Qur'aanun"),
+    ("آدَمُ", "Aadam"),
+    ("أَحْمَدُ", "Aḥmad"),
+    ("إِبْرَاهِيمُ", "Ibraaheem"),
+    ("مُؤْمِنٌ", "Mu'minun"),
+    ("رَئِيسٌ", "Ra'eesun"),
+    ("شَيْءٌ", "Shay'un"),
+    ("جَاءَ", "Jaa'"),
+    # Attached prepositions and the divine name.
+    ("بِاللَّهِ", "Billaahi"),
+    ("وَاللَّهِ", "Wallaahi"),
+    ("لِلَّهِ", "Lillaahi"),
+    ("اللَّهُمَّ", "Allaahumma"),
+    ("بِالْبَيْتِ", "Bil-Bayt"),
+    ("بِالنِّيَّاتِ", "Bin-Niyyaat"),
+    ("لِلْبَيْتِ", "Lil-Bayt"),
+    ("لِلنَّاسِ", "Lin-Naas"),
+    ("وَلِلْبَيْتِ", "Walil-Bayt"),
+    ("كَالْبَيْتِ", "Kal-Bayt"),
+    ("وَبِالْبَاطِلِ", "Wabil-Baaṭil"),
+    ("بَالِغٌ", "Baalighun"),
+    # Article, sun letters, fee assimilation, misplaced article kasra.
+    ("الَّذِي عِنْدَهُ", "Adh-Dhee 'indah"),
+    ("فِي الْبَيْتِ", "Feel-Bayt"),
+    ("فِي الشَّمْسِ", "Feesh-Shams"),
+    ("فِي الصَّلَاةِ", "Feeṣ-Ṣalaah"),
+    ("الاِجْتِهَادُ وَاجِبٌ", "Al-Ijtihaadu waajibun"),
+    # Taa marbutah: pause, article join, and freeze before wa.
+    ("مَدْرَسَةٌ", "Madrasah"),
+    ("سُورَةُ الْبَقَرَةِ", "Soorat ul-Baqarah"),
+    ("الصَّلَاةُ وَالزَّكَاةُ", "Aṣ-Ṣalaah waz-Zakaah"),
+    ("الْمَدْرَسَةُ الْكَبِيرَةُ", "Al-Madrasat ul-Kabeerah"),
+    ("عَقِيدَةٌ وَمَنْهَجٌ", "'Aqeedah wamanhajun"),
+    # Article + case vowel, punctuation.
+    ("الطَّالِبُ مُجْتَهِدٌ", "Aṭ-Ṭaalibu mujtahidun"),
+    ("كِتَابٌ، جَدِيدٌ", "Kitaabun jadeedun"),
+    # Muqatta'at openings use the reader's literal letter-name layouts.
+    ("طه", "Ṭaa' Haa'"),
+    ("يس", "Yaa' Seen"),
+    ("الم", "Alif Laam Meem"),
+    ("حم", "Ḥaa' Meem"),
+    ("طسم", "Ṭaa' Seen Meem"),
+    ("عسق", "'Ayn Seen Qaaf"),
+    ("كهيعص", "Kaaf Haa' Yaa' 'Ayn Ṣaad"),
+    ("الر", "Alif Laam Raa'"),
+    ("المص", "Alif Laam Meem Ṣaad"),
+    ("المر", "Alif Laam Meem Raa'"),
+    ("طس", "Ṭaa' Seen"),
+    ("ص", "Ṣaad"),
+    ("ق", "Qaaf"),
+    ("ن", "Noon"),
+    # Proper names keep their capital mid-line; Ibn keeps its capital.
+    ("قَالَ مُوسَى", "Qaala Moosaa"),
+    ("قَالَ عِيسَى", "Qaala 'Eesaa"),
+    ("قَالَ إِبْرَاهِيمُ", "Qaala Ibraaheem"),
+    ("مُوسَى وَعِيسَى", "Moosaa wa'Eesaa"),
+    ("يُوسُفُ وَإِبْرَاهِيمُ", "Yoosufu wa'Ibraaheem"),
+    ("قَالَ خَالِدُونَ", "Qaala Khaalidoon"),
+    ("مَقْدِمَةُ ابْنِ خَلْدُونَ", "Maqdimat Ibn Khaldoon"),
+    ("ابْنِ تَيْمِيَّةَ", "Ibn Taymeeyah"),
+    ("فِي مَكَّةَ", "Fee Makkah"),
+    ("زُرْتُ مِصْرَ", "Zurtu Miṣr"),
+    ("قَرَأْتُ إِنْجِيلَ", "Qara'tu Injeel"),
+    ("قَرَأْتُ الْقُرْآنَ", "Qara'tu ul-Qur'aan"),
 ]
 
 def translit_selftest():
@@ -715,6 +1490,139 @@ TASHKEEL_CASES = [
     ("السلوك على طريقة أصوله في استنباط الأحكام، وإن شئت قل السلوك في طريق الاجتهاد مسلكه دون مسلك غيره",
      "السُّلُوكُ عَلَى طَرِيقَةِ أُصُولِهِ فِي اسْتِنْبَاطِ الْأَحْكَامِ، وَإِنْ شِئْتَ قُلِ السُّلُوكُ فِي طَرِيقِ الاِجْتِهَادِ مَسْلَكُهُ دُونَ مَسْلَكِ غَيْرِهِ"),
     ("السلام عليكم", "السَّلَامُ عَلَيْكُمُ"),
+    # A partly vocalized line: every bare letter takes Mishkal's short vowel or
+    # sukun, and the hamza below the alif takes its kasra.
+    ("لَا يُجاوِزُ إيمانُهم حناجرَهم", "لَا يُجَاوِزُ إِيمَانُهُمْ حَنَاجِرَهُمْ"),
+    # A line the writer already vocalized stays exactly as typed.
+    ("لَا يُجَاوِزُ إِيمَانُهُمْ حَنَاجِرَهُمْ", "لَا يُجَاوِزُ إِيمَانُهُمْ حَنَاجِرَهُمْ"),
+    ("كِتَابُهم جَدِيد", "كِتَابُهُمْ جَدِيدٌ"),
+    # Shadda/vowel order, geminate yaa, consonantal waw/yaa, pronoun endings.
+    ("قُوَّةٌ عَظِيمَةٌ", "قُوَّةٌ عَظِيمَةٌ"),
+    ("النَّبِيُّ مُحَمَّدٌ", "النَّبِيُّ مُحَمَّدٌ"),
+    ("إِبْرَاهِيمُ نَبِيٌّ", "إِبْرَاهِيمُ نَبِيٌّ"),
+    ("نَبِيٌّ", "نَبِيٌّ"),
+    ("كِتَابُهُ كَبِيرٌ", "كِتَابُهُ كَبِيرٌ"),
+    ("كِتَابُه كَبِير", "كِتَابُهُ كَبِيرٌ"),
+    ("رَبُّه كَرِيم", "رَبُّهُ كَرِيمٌ"),
+    ("رَبُّك الكَرِيم", "رَبُّكَ الْكَرِيم"),
+    # Mishkal leaves bare letters or bare proclitics.
+    ("الطالبٌ مجتهدٌ", "الطَّالِبٌ مُجْتَهِدٌ"),
+    ("اللهم اغفر لي", "اللَّهُمَّ اِغْفِرْ لِي"),
+    ("لله", "لِلَّهِ"),
+    ("إبراهيم", "إِبْرَاهِيم"),
+    # Misplaced article kasra and common formulas Mishkal misreads.
+    ("الِاجْتِهَادُ وَاجِبٌ", "الاِجْتِهَادُ وَاجِبٌ"),
+    ("إنما الأعمال بالنيات", "إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ"),
+    ("لا حول ولا قوة إلا بالله", "لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ"),
+    ("إنا لله وإنا إليه راجعون", "إِنَّا لِلَّهِ وَإِنَّا إِلَيْهِ رَاجِعُونَ"),
+    ("خيركم من تعلم القرآن وعلمه", "خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ"),
+    ("الدين النصيحة", "الدِّينُ النَّصِيحَةُ"),
+    ("الله أكبر", "اللَّهُ أَكْبَرُ"),
+    ("المرء مع من أحب", "الْمَرْءُ مَعَ مَنْ أَحَبَّ"),
+    ("أعوذ بالله من الشيطان الرجيم", "أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ"),
+    ("قل هو الله أحد", "قُلْ هُوَ اللَّهُ أَحَدٌ"),
+    ("والعصر إن الإنسان لفي خسر", "وَالْعَصْرِ إِنَّ الْإِنْسَانَ لَفِي خُسْرٍ"),
+    ("إن أكرمكم عند الله أتقاكم", "إِنَّ أَكْرَمَكُمْ عِنْدَ اللَّهِ أَتْقَاكُمْ"),
+    ("لا تأكلوا أموالكم بينكم بالباطل", "لَا تَأْكُلُوا أَمْوَالَكُمْ بَيْنَكُمْ بِالْبَاطِلِ"),
+    ("ولا تقتلوا أنفسكم", "وَلَا تَقْتُلُوا أَنْفُسَكُمْ"),
+    ("السلام عليكم، ورحمة الله", "السَّلَامُ عَلَيْكُمُ، وَرَحْمَةُ اللَّهِ"),
+    ("إقامة الصلاة واجبة", "إِقَامَةُ الصَّلَاةِ وَاجِبَةٌ"),
+    # Muqatta'at stay as bare letter names; Mishkal adds no false vowels.
+    ("طه", "طه"),
+    ("يس", "يس"),
+    ("الم", "الم"),
+    ("حم", "حم"),
+    ("طسم", "طسم"),
+    ("عسق", "عسق"),
+    ("كهيعص", "كهيعص"),
+    ("الر", "الر"),
+    ("المص", "المص"),
+    ("المر", "المر"),
+    ("طس", "طس"),
+    ("ص", "ص"),
+    ("ق", "ق"),
+    ("ن", "ن"),
+    ("طه يس", "طه يس"),
+    # Controlled case and tanween repair.
+    ("معلمة كبيرة", "مُعَلِّمَةٌ كَبِيرَةٌ"),
+    ("يظن الظلام", "يَظُنُّ الظَّلَامَ"),
+    ("الأعمال صالحة", "الْأَعْمَالُ صَالِحَةٌ"),
+    ("الأعمال كثيرة", "الْأَعْمَالُ كَثِيرَةٌ"),
+    ("طالبة مجتهدة", "طَالِبَةٌ مُجْتَهِدَةٌ"),
+    ("كتاب جديد", "كِتَابٌ جَدِيدٌ"),
+    ("رجل صالح", "رَجُلٌ صَالِحٌ"),
+    ("هذه معلمة كبيرة", "هَذِه مُعَلِّمَةٌ كَبِيرَةٌ"),
+    ("هذا كتاب جديد", "هَذَا كِتَابٌ جَدِيدٌ"),
+    ("في معلمة كبيرة", "فِي مُعَلِّمَةٍ كَبِيرَةٍ"),
+    ("رأيت معلمة كبيرة", "رَأَيْتُ مُعَلِّمَةً كَبِيرَةً"),
+    ("المدرسة كبيرة", "الْمَدْرَسَةُ كَبِيرَةٌ"),
+    ("الطالب مجتهد", "الطَّالِبُ مُجْتَهِدٌ"),
+    ("يكتب الدرس", "يَكْتُبُ الدَّرْسَ"),
+    ("يظن الطالب الظلام", "يَظُنُّ الطَّالِبُ الظَّلَامَ"),
+    ("يقرأ الطالب الكتاب", "يَقْرَأُ الطَّالِبُ الْكِتَابَ"),
+    # Key name vocalizations that Mishkal damages.
+    ("موسى", "مُوسَى"),
+    ("عيسى", "عِيسَى"),
+    ("أحمد", "أَحْمَدْ"),
+    ("خلدون", "خَلْدُونْ"),
+    ("إنجيل", "إِنْجِيلْ"),
+]
+
+# Transliteration cases that need the whole worker path: the writer's line is
+# only partly vocalized, so Mishkal completes the bare letters first.
+VOICE_TRANSLIT_CASES = [
+    ("لَا يُجاوِزُ إيمانُهم حناجرَهم", "Laa yujaawizu eemaanuhum ḥanaajirahum"),
+    ("لَا يُجَاوِزُ إِيمَانُهُمْ حَنَاجِرَهُمْ", "Laa yujaawizu eemaanuhum ḥanaajirahum"),
+    ("كِتَابُهم جَدِيد", "Kitaabuhum jadeedun"),
+    ("بِإذْنِ الله", "Bi'idhni Allaah"),
+    ("قُوَّةٌ عَظِيمَةٌ", "Quwwah 'adHeemah"),
+    ("عَلَيَّ أَنْ أَذْهَب", "'Alayya an adhhab"),
+    ("النَّبِيُّ مُحَمَّدٌ", "An-Nabiyyu Muḥammadun"),
+    ("هُوَ اللَّهُ أَحَدٌ", "Huwa Allaah aḥadun"),
+    ("كِتَابُه كَبِير", "Kitaabuhu kabeerun"),
+    ("رَبُّك الكَرِيم", "Rabbuka al-Kareem"),
+    ("إبراهيم نبي", "Ibraaheem nabiyyun"),
+    ("الطالبٌ مجتهدٌ", "Aṭ-Ṭaalibun mujtahidun"),
+    ("إنما الأعمال بالنيات", "Innamaa al-A'maalu bin-Niyyaat"),
+    ("لا حول ولا قوة إلا بالله", "Laa ḥawla walaa quwwah illaa billaahi"),
+    ("خيركم من تعلم القرآن وعلمه", "Khayrukum man ta'allama al-Qur'aana wa'allamah"),
+    ("الدين النصيحة", "Ad-Deenu un-Naṣeeḥah"),
+    ("أعوذ بالله من الشيطان الرجيم", "A'oodhu billaahi mina ash-Shayṭaani ir-Rajeem"),
+    ("قل هو الله أحد", "Qul huwa Allaah aḥadun"),
+    ("والعصر إن الإنسان لفي خسر", "Wal-'Aṣri inna al-Insaana lafee khusrin"),
+    ("إن أكرمكم عند الله أتقاكم", "Inna akramakum 'inda Allaah atqaakum"),
+    ("ولا تقتلوا أنفسكم", "Walaa taqtuloo anfusakum"),
+    ("السلام عليكم، ورحمة الله", "As-Salaamu 'alaykum waraḥmat Allaah"),
+    ("بالله", "Billaahi"),
+    ("والله", "Wallaahu"),
+    ("لله", "Lillaahi"),
+    ("اللهم اغفر لي", "Allaahumma ighfir lee"),
+    ("الِاجْتِهَادُ وَاجِبٌ", "Al-Ijtihaadu waajibun"),
+    ("كِتَابٌ، جَدِيدٌ", "Kitaabun jadeedun"),
+    # Muqatta'at, names, and case repair through the whole worker path.
+    ("طه", "Ṭaa' Haa'"),
+    ("يس", "Yaa' Seen"),
+    ("الم", "Alif Laam Meem"),
+    ("حم", "Ḥaa' Meem"),
+    ("طسم", "Ṭaa' Seen Meem"),
+    ("عسق", "'Ayn Seen Qaaf"),
+    ("كهيعص", "Kaaf Haa' Yaa' 'Ayn Ṣaad"),
+    ("الر", "Alif Laam Raa'"),
+    ("المص", "Alif Laam Meem Ṣaad"),
+    ("المر", "Alif Laam Meem Raa'"),
+    ("موسى وعيسى", "Moosaa wa'Eesaa"),
+    ("ذكر عيسى وموسى", "Dhakara 'Eesaa waMoosaa"),
+    ("مقدمة ابن خلدون", "Muqaddamat Ibn Khaldoon"),
+    ("في مكة", "Fee Makkah"),
+    ("قرأت إنجيل", "Qara'at Injeel"),
+    ("قرأت القرآن", "Qara'at ul-Qur'aan"),
+    ("معلمة كبيرة", "Mu'allimah kabeerah"),
+    ("يظن الظلام", "YadHunnu udH-DHalaam"),
+    ("الأعمال صالحة", "Al-A'maalu ṣaaliḥah"),
+    ("كتاب جديد", "Kitaabun jadeedun"),
+    ("هذه معلمة كبيرة", "Hadhih mu'allimah kabeerah"),
+    ("في معلمة كبيرة", "Fee mu'allimah kabeerah"),
+    ("رأيت معلمة كبيرة", "Ra'aytu mu'allimah kabeerah"),
 ]
 
 def tashkeel_selftest():
@@ -737,6 +1645,28 @@ def tashkeel_selftest():
         if not ok:
             print("  expected: " + expected)
             print("  actual:   " + actual)
+    for source, expected in VOICE_TRANSLIT_CASES:
+        _, spoken = _vocalize(source, vocalizer)
+        actual = transliterate(spoken)
+        ok = actual == expected
+        if not ok:
+            failures += 1
+        print(("PASS " if ok else "FAIL ") + source + " -> " + actual)
+        if not ok:
+            print("  expected: " + expected)
+            print("  actual:   " + actual)
+    edges = [
+        ("boundary_keeps_shadda", _restore_word_boundaries("نَبِيٌّ سَأَلَ") == "نَبِيٌّ سَأَلَ"),
+        ("boundary_splits_tanween", _restore_word_boundaries("أيضًاسَأَكُونُ") == "أيضًا سَأَكُونُ"),
+        ("merge_rejects_letter_mismatch", _merge_marks("مَدْرَسَة", "مَدْرَسَه") is None),
+        ("clean_input_removes_invisible", _clean_input("قُوَّ\u200cة") == "قُوَّة"),
+        ("mark_order_invariant", _word_letters("نَبِيٌّ") == _word_letters("نَبِيٌّ") == "nabiyyun"),
+        ("max_chars_matches_app", MAX_CHARS == 10000),
+    ]
+    for name, ok in edges:
+        if not ok:
+            failures += 1
+        print(("PASS " if ok else "FAIL ") + name)
     print("OK" if failures == 0 else "FAILED %d" % failures)
     return 0 if failures == 0 else 1
 

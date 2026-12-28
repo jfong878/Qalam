@@ -1,0 +1,7 @@
+Qalam 1.0.38
+
+- Muqatta'at letters: all 14 opening letter forms, covering the 30 Quran coordinate rows, now read as letter names in the Aboo Saalih scheme. For example, Taa' Haa' and Yaa' Seen. Tashkeel leaves the bare openings unchanged. This uses the reader's coordinate table.
+- Name capitalization: a vetted name lexicon keeps Allaah, prophets, people, places, and book titles capitalized in the middle of a line and after wa or fa. For example, 'Eesaa, Khaalidoon, Ibraaheem, and Moosaa keep their capital letters mid-line. Ibn now reads Ibn, and bin reads bin. Proper-name vocalization errors are also fixed.
+- Tashkeel case endings: a controlled correction step fixes common Mishkal errors without changing marks the writer typed. The three reported phrases now get the right case and tanween: the indefinite noun and adjective both take nominative tanween; the object after yazunnu takes accusative; the predicate after al-a'mal takes nominative tanween. The generic jadeed fixup no longer drops tanween.
+- Earlier audit fixes: Arabic romanization follows the writer's tashkeel. It handles tanween fath, hamza, Allaah forms, article joining, and marks in partly vocalized words. Common words and formulas get the right Tashkeel, and tanween spacing is repaired. The input limit is now 10,000 characters. The scheme docs were updated.
+- Known limits: hidden subjects after kaana, noun role ambiguity after verbs (agent or object), and unmarked name case vowels are not guessed. Those need a full grammar engine and are left as written.
